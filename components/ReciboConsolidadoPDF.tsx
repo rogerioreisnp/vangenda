@@ -17,6 +17,11 @@ export type LinhaConsolidado = {
   destino: string
   passageiro?: string | null
   valor: number
+  // Excedentes (hora extra, hora parada, km excedente) aplicados neste
+  // atendimento. Ja estao somados em `valor`; aqui servem pra detalhar no
+  // PDF. Julimar 2026-11-29: nota consolidada escondia esse breakdown que
+  // aparecia na nota individual.
+  excedentes?: { descricao: string; total: number }[] | null
 }
 
 export type LinhaReembolso = {
@@ -86,6 +91,16 @@ const s = StyleSheet.create({
   },
   trowAlt: { backgroundColor: '#FAFBFC' },
   td: { fontSize: 8, color: '#333' },
+  // Sub-linha de excedente (hora extra, km, hora parada). Recuada embaixo
+  // do trecho do atendimento pai, com valor proprio pra cliente ver a
+  // composicao do R$ 957,50 que a nota individual mostrava separadamente.
+  subRow: {
+    flexDirection: 'row',
+    paddingVertical: 2,
+    paddingHorizontal: 4,
+    borderBottom: `0.5pt solid ${CINZA_BORDA}` as any,
+  },
+  subTd: { fontSize: 7.5, color: CINZA_TXT, fontStyle: 'italic' },
   colNumero:   { width: 40 },
   colData:     { width: 55 },
   colTrecho:   { flex: 1 },
@@ -162,15 +177,44 @@ export function ReciboConsolidadoPDF({ empresa, cliente, periodo, linhas, reembo
           <Text style={{ ...s.th, ...s.colPassag }}>Passageiro</Text>
           <Text style={{ ...s.th, ...s.colValor }}>Valor</Text>
         </View>
-        {linhas.map((l, i) => (
-          <View key={i} style={{ ...s.trow, ...(i % 2 === 1 ? s.trowAlt : {}) }} wrap={false}>
-            <Text style={{ ...s.td, ...s.colNumero }}>{l.numero || '—'}</Text>
-            <Text style={{ ...s.td, ...s.colData }}>{fmtData(l.data_hora)}</Text>
-            <Text style={{ ...s.td, ...s.colTrecho }}>{l.origem} → {l.destino}</Text>
-            <Text style={{ ...s.td, ...s.colPassag }}>{l.passageiro || '—'}</Text>
-            <Text style={{ ...s.td, ...s.colValor }}>R$ {fmtBRL(l.valor)}</Text>
-          </View>
-        ))}
+        {linhas.map((l, i) => {
+          // Excedentes somam no `valor` da linha: o "serviço" vira o valor
+          // base. Quando nao ha excedente, o breakdown nao aparece.
+          const exc = (l.excedentes || []).filter(e => Number(e.total) > 0)
+          const somaExc = exc.reduce((s, e) => s + Number(e.total), 0)
+          const base = l.valor - somaExc
+          return (
+            <View key={i} wrap={false}>
+              <View style={{ ...s.trow, ...(i % 2 === 1 ? s.trowAlt : {}) }}>
+                <Text style={{ ...s.td, ...s.colNumero }}>{l.numero || '—'}</Text>
+                <Text style={{ ...s.td, ...s.colData }}>{fmtData(l.data_hora)}</Text>
+                <Text style={{ ...s.td, ...s.colTrecho }}>{l.origem} → {l.destino}</Text>
+                <Text style={{ ...s.td, ...s.colPassag }}>{l.passageiro || '—'}</Text>
+                <Text style={{ ...s.td, ...s.colValor }}>R$ {fmtBRL(l.valor)}</Text>
+              </View>
+              {exc.length > 0 && (
+                <>
+                  <View style={{ ...s.subRow, ...(i % 2 === 1 ? s.trowAlt : {}) }}>
+                    <Text style={{ ...s.subTd, ...s.colNumero }}> </Text>
+                    <Text style={{ ...s.subTd, ...s.colData }}> </Text>
+                    <Text style={{ ...s.subTd, ...s.colTrecho }}>· Serviço base</Text>
+                    <Text style={{ ...s.subTd, ...s.colPassag }}> </Text>
+                    <Text style={{ ...s.subTd, ...s.colValor }}>R$ {fmtBRL(base)}</Text>
+                  </View>
+                  {exc.map((e, j) => (
+                    <View key={j} style={{ ...s.subRow, ...(i % 2 === 1 ? s.trowAlt : {}) }}>
+                      <Text style={{ ...s.subTd, ...s.colNumero }}> </Text>
+                      <Text style={{ ...s.subTd, ...s.colData }}> </Text>
+                      <Text style={{ ...s.subTd, ...s.colTrecho }}>· {e.descricao}</Text>
+                      <Text style={{ ...s.subTd, ...s.colPassag }}> </Text>
+                      <Text style={{ ...s.subTd, ...s.colValor }}>R$ {fmtBRL(Number(e.total))}</Text>
+                    </View>
+                  ))}
+                </>
+              )}
+            </View>
+          )
+        })}
 
         {/* Subtotal atendimentos — so aparece quando tem reembolsos pra somar */}
         {reembolsos.length > 0 && (

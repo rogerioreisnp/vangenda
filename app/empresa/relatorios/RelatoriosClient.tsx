@@ -49,6 +49,10 @@ type Corrida = {
   passageiro1_nome: string | null
   valor: number
   status: string
+  // Excedentes aplicados (hora extra, km excedente, hora parada). JSONB
+  // com `aplicado.itens`. Usado pra detalhar a nota consolidada igual
+  // aparece na individual (Julimar 2026-11-29).
+  excedentes: { aplicado?: { itens?: { descricao: string; total: number }[] } | null } | null
 }
 
 // Reembolso guarda a corrida de origem pra sumir junto quando o gestor
@@ -111,7 +115,7 @@ export default function RelatoriosPage() {
   async function carregarCorridas() {
     if (!empresaId) return
     let q = supabase.from('corridas_empresa')
-      .select('id, numero_reserva, origem, destino, data_hora, cliente_id, cliente_nome, passageiro1_nome, valor, status')
+      .select('id, numero_reserva, origem, destino, data_hora, cliente_id, cliente_nome, passageiro1_nome, valor, status, excedentes')
       .eq('empresa_id', empresaId)
       .neq('status', 'cancelada')
       .gte('data_hora', `${dataInicio}T00:00:00`)
@@ -167,6 +171,7 @@ export default function RelatoriosPage() {
     destino: c.destino,
     passageiro: c.passageiro1_nome || null,
     valor: Number(c.valor) || 0,
+    excedentes: (c.excedentes?.aplicado?.itens || []).map(i => ({ descricao: i.descricao, total: Number(i.total) || 0 })),
   }))
   // Reembolso só entra se o atendimento dele estiver marcado.
   const reembolsosSelecionados = reembolsos.filter(r => r.corrida_id && idsSelecionados.has(r.corrida_id))

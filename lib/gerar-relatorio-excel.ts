@@ -61,6 +61,12 @@ export async function baixarRelatorioExcel(props: ReciboConsolidadoProps) {
 
   // Linhas de dados
   linhas.forEach((l, i) => {
+    // Excedentes somam no `valor` da linha. Breakdown vira sub-linhas em
+    // italico recuadas, mostrando "Servico base + extras" (Julimar 2026-11-29).
+    const exc = (l.excedentes || []).filter(e => Number(e.total) > 0)
+    const somaExc = exc.reduce((s, e) => s + Number(e.total), 0)
+    const base = Number(l.valor || 0) - somaExc
+    const corFundoAlt = i % 2 === 1
     const row = ws.addRow([
       l.numero || '—',
       fmtData(l.data_hora),
@@ -70,7 +76,7 @@ export async function baixarRelatorioExcel(props: ReciboConsolidadoProps) {
       Number(l.valor || 0),
     ])
     row.getCell(6).numFmt = 'R$ #,##0.00'
-    if (i % 2 === 1) {
+    if (corFundoAlt) {
       row.eachCell(c => {
         c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFAFBFC' } }
       })
@@ -80,6 +86,20 @@ export async function baixarRelatorioExcel(props: ReciboConsolidadoProps) {
         bottom: { style: 'hair', color: { argb: 'FFD9DCE3' } },
       }
     })
+    if (exc.length > 0) {
+      const subBase = ws.addRow(['', '', '· Serviço base', '', '', base])
+      subBase.getCell(3).font = { italic: true, color: { argb: 'FF6B7280' }, size: 10 }
+      subBase.getCell(6).numFmt = 'R$ #,##0.00'
+      subBase.getCell(6).font = { italic: true, color: { argb: 'FF6B7280' }, size: 10 }
+      if (corFundoAlt) subBase.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFAFBFC' } } })
+      exc.forEach(e => {
+        const subExc = ws.addRow(['', '', `· ${e.descricao}`, '', '', Number(e.total)])
+        subExc.getCell(3).font = { italic: true, color: { argb: 'FF6B7280' }, size: 10 }
+        subExc.getCell(6).numFmt = 'R$ #,##0.00'
+        subExc.getCell(6).font = { italic: true, color: { argb: 'FF6B7280' }, size: 10 }
+        if (corFundoAlt) subExc.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFAFBFC' } } })
+      })
+    }
   })
 
   // Subtotal atendimentos (so quando ha reembolsos pra somar depois)
