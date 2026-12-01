@@ -28,7 +28,16 @@ export type ReciboRepasseProps = {
     destino: string
     data_hora: string
   }
-  valor_repasse: number
+  valor_repasse: number                 // valor_repasse_motorista da corrida (base + excedentes somados)
+  // Itens de excedente aplicados (hora extra, hora parada, km excedente) —
+  // se presentes, viram sub-linhas no breakdown. O valor DELES ja esta
+  // dentro do `valor_repasse`; so detalha a composicao.
+  excedentes?: { descricao: string; total_repasse: number }[] | null
+  // Reembolsos pagos AO MOTORISTA (estacionamento, pedagio que ele pagou do
+  // bolso). Aparecem como linhas extras no breakdown e SOMAM no total do
+  // recibo. Julimar 2026-12-01: recibo nao mostrava os R$36 do
+  // estacionamento que ele devolveu junto com o repasse.
+  reembolsos_pagos?: { descricao: string; valor: number; data?: string | null }[] | null
   data_pagamento?: string | null  // yyyy-mm-dd — quando gestor pagou o motorista
   forma_pagamento?: string | null
 }
@@ -88,9 +97,17 @@ function formaLabel(f?: string | null): string {
   return f ? (m[f] || f) : 'Não informada'
 }
 
-export function ReciboRepasseMotoristaPDF({ empresa, motorista, atendimento, valor_repasse, data_pagamento, forma_pagamento }: ReciboRepasseProps) {
+export function ReciboRepasseMotoristaPDF({ empresa, motorista, atendimento, valor_repasse, excedentes, reembolsos_pagos, data_pagamento, forma_pagamento }: ReciboRepasseProps) {
   const dataEmissao = data_pagamento ? fmtData(data_pagamento) : new Date().toLocaleDateString('pt-BR')
   const dataAtend = fmtData(atendimento.data_hora)
+  // Breakdown: repasse da corrida ja inclui excedentes; reembolsos entram
+  // POR FORA e somam no total do recibo (motorista reembolsado + repasse).
+  const excList = (excedentes || []).filter(e => Number(e.total_repasse) > 0)
+  const reembList = (reembolsos_pagos || []).filter(r => Number(r.valor) > 0)
+  const somaExcRep = excList.reduce((s, e) => s + Number(e.total_repasse), 0)
+  const somaReemb = reembList.reduce((s, r) => s + Number(r.valor), 0)
+  const repasseBase = valor_repasse - somaExcRep                  // sem excedentes
+  const totalPago = valor_repasse + somaReemb                     // o cheque real
 
   return (
     <Document>
@@ -111,8 +128,8 @@ export function ReciboRepasseMotoristaPDF({ empresa, motorista, atendimento, val
 
         <View style={s.valorBox}>
           <Text style={s.valorLabel}>Valor pago ao motorista</Text>
-          <Text style={s.valorNum}>R$ {fmtBRL(valor_repasse)}</Text>
-          <Text style={s.valorExtenso}>({valorPorExtenso(valor_repasse)})</Text>
+          <Text style={s.valorNum}>R$ {fmtBRL(totalPago)}</Text>
+          <Text style={s.valorExtenso}>({valorPorExtenso(totalPago)})</Text>
         </View>
 
         {/* Motorista */}
@@ -149,8 +166,40 @@ export function ReciboRepasseMotoristaPDF({ empresa, motorista, atendimento, val
           <Text style={s.valor}>{atendimento.origem} → {atendimento.destino}</Text>
         </View>
 
+        {/* Composicao do valor pago — so aparece quando ha excedente ou
+            reembolso ao motorista. Mantem recibo simples pros casos em que
+            o repasse e so a base da corrida. */}
+        {(excList.length > 0 || reembList.length > 0) && (
+          <>
+            <View style={s.faixa}><Text style={s.faixaTitulo}>Composição do valor pago</Text></View>
+            <View style={{ ...s.linha, flexDirection: 'row', justifyContent: 'space-between' }}>
+              <Text style={s.valor}>Repasse do atendimento</Text>
+              <Text style={s.valor}>R$ {fmtBRL(repasseBase)}</Text>
+            </View>
+            {excList.map((e, i) => (
+              <View key={i} style={{ ...s.linha, flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text style={s.valor}>+ {e.descricao}</Text>
+                <Text style={s.valor}>R$ {fmtBRL(Number(e.total_repasse))}</Text>
+              </View>
+            ))}
+            {reembList.map((r, i) => (
+              <View key={i} style={{ ...s.linha, flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text style={s.valor}>
+                  + Reembolso {r.descricao}
+                  {r.data ? ` (${fmtData(r.data)})` : ''}
+                </Text>
+                <Text style={s.valor}>R$ {fmtBRL(Number(r.valor))}</Text>
+              </View>
+            ))}
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4, marginTop: 4, borderTop: `1pt solid ${CINZA_BORDA}` as any }}>
+              <Text style={{ fontFamily: 'Helvetica-Bold', fontSize: 10 }}>Total pago</Text>
+              <Text style={{ fontFamily: 'Helvetica-Bold', fontSize: 10, color: AZUL }}>R$ {fmtBRL(totalPago)}</Text>
+            </View>
+          </>
+        )}
+
         <Text style={s.declaracao}>
-          Declaro ter recebido de {empresa.nome} a importância de R$ {fmtBRL(valor_repasse)} ({valorPorExtenso(valor_repasse)}),
+          Declaro ter recebido de {empresa.nome} a importância de R$ {fmtBRL(totalPago)} ({valorPorExtenso(totalPago)}),
           referente ao repasse do atendimento {atendimento.numero ? `nº ${atendimento.numero}` : ''} realizado em {dataAtend},
           dando plena e geral quitação pelo serviço prestado.
         </Text>

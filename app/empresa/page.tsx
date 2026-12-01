@@ -28,7 +28,7 @@ type ProximaAgrupada =
   | { tipo: 'par'; ida: ProximaCorrida; volta: ProximaCorrida }
 
 type DiaSemana = { data: string; total: number; label: string }
-type DiaSemanaRF = { data: string; receita: number; despesa: number; label: string }
+type DiaSemanaRF = { data: string; receita: number; despesa: number; repasse: number; label: string }
 
 const STATUS_COR: Record<string, { bg: string; text: string; label: string }> = {
   pendente:               { bg: '#FEF3C7', text: '#92400E', label: 'Pendente' },
@@ -252,11 +252,16 @@ export default function EmpresaPage() {
     const agora = new Date()
     const anoAtual = agora.getFullYear()
 
+    // Repasses sao compromisso da empresa com o motorista parceiro — saem
+    // do caixa assim como despesas normais. Julimar 2026-12-01: "lucro real
+    // tem que diminuir os repasses". Query traz valor_repasse_motorista das
+    // corridas no periodo — usa data_hora como base de alocacao temporal
+    // (mesma usada pra receita).
     if (periodo === 'semana') {
       const ha7 = format(subDays(agora, 6), 'yyyy-MM-dd')
       const hoje = format(agora, 'yyyy-MM-dd')
       const [{ data: corrData }, { data: despData }] = await Promise.all([
-        supabase.from('corridas_empresa').select('data_hora, valor')
+        supabase.from('corridas_empresa').select('data_hora, valor, valor_repasse_motorista')
           .eq('empresa_id', eid).neq('status', 'cancelada')
           .gte('data_hora', `${ha7}T00:00:00`).lte('data_hora', `${hoje}T23:59:59`),
         supabase.from('despesas_empresa').select('data, valor')
@@ -268,9 +273,11 @@ export default function EmpresaPage() {
         const dStr = format(d, 'yyyy-MM-dd')
         const raw = format(d, 'EEE', { locale: ptBR })
         const label = raw.charAt(0).toUpperCase() + raw.slice(1, 3)
-        const receita = (corrData ?? []).filter(r => r.data_hora.slice(0, 10) === dStr).reduce((s, r) => s + Number(r.valor), 0)
+        const corrDia = (corrData ?? []).filter(r => r.data_hora.slice(0, 10) === dStr)
+        const receita = corrDia.reduce((s, r) => s + Number(r.valor), 0)
+        const repasse = corrDia.reduce((s, r) => s + (Number(r.valor_repasse_motorista) || 0), 0)
         const despesa = (despData ?? []).filter(d => d.data === dStr).reduce((s, d) => s + Number(d.valor), 0)
-        pontos.push({ data: dStr, receita, despesa, label })
+        pontos.push({ data: dStr, receita, despesa, repasse, label })
       }
       setGraficoTransfer(pontos)
 
@@ -278,7 +285,7 @@ export default function EmpresaPage() {
       const ini = format(startOfMonth(agora), 'yyyy-MM-dd')
       const fim = format(endOfMonth(agora), 'yyyy-MM-dd')
       const [{ data: corrData }, { data: despData }] = await Promise.all([
-        supabase.from('corridas_empresa').select('data_hora, valor')
+        supabase.from('corridas_empresa').select('data_hora, valor, valor_repasse_motorista')
           .eq('empresa_id', eid).neq('status', 'cancelada')
           .gte('data_hora', `${ini}T00:00:00`).lte('data_hora', `${fim}T23:59:59`),
         supabase.from('despesas_empresa').select('data, valor')
@@ -294,9 +301,11 @@ export default function EmpresaPage() {
       ]
       const pontos: DiaSemanaRF[] = semanasConf.map(s => {
         const inRange = (dateStr: string) => { const day = +dateStr.slice(8, 10); return day >= s.ini && day <= s.fim }
-        const receita = (corrData ?? []).filter(r => inRange(r.data_hora.slice(0, 10))).reduce((sum, r) => sum + Number(r.valor), 0)
+        const corrSem = (corrData ?? []).filter(r => inRange(r.data_hora.slice(0, 10)))
+        const receita = corrSem.reduce((sum, r) => sum + Number(r.valor), 0)
+        const repasse = corrSem.reduce((sum, r) => sum + (Number(r.valor_repasse_motorista) || 0), 0)
         const despesa = (despData ?? []).filter(d => inRange(d.data)).reduce((sum, d) => sum + Number(d.valor), 0)
-        return { data: s.label, receita, despesa, label: s.label }
+        return { data: s.label, receita, despesa, repasse, label: s.label }
       })
       setGraficoTransfer(pontos)
 
@@ -304,7 +313,7 @@ export default function EmpresaPage() {
       const inicioAno = `${anoAtual}-01-01`
       const fimAno   = `${anoAtual}-12-31`
       const [{ data: corrData }, { data: despData }] = await Promise.all([
-        supabase.from('corridas_empresa').select('data_hora, valor')
+        supabase.from('corridas_empresa').select('data_hora, valor, valor_repasse_motorista')
           .eq('empresa_id', eid).neq('status', 'cancelada')
           .gte('data_hora', `${inicioAno}T00:00:00`).lte('data_hora', `${fimAno}T23:59:59`),
         supabase.from('despesas_empresa').select('data, valor')
@@ -313,9 +322,11 @@ export default function EmpresaPage() {
       const mesesLabel = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
       const pontos: DiaSemanaRF[] = mesesLabel.map((label, idx) => {
         const prefix = `${anoAtual}-${String(idx + 1).padStart(2, '0')}`
-        const receita = (corrData ?? []).filter(r => r.data_hora.startsWith(prefix)).reduce((s, r) => s + Number(r.valor), 0)
+        const corrMes = (corrData ?? []).filter(r => r.data_hora.startsWith(prefix))
+        const receita = corrMes.reduce((s, r) => s + Number(r.valor), 0)
+        const repasse = corrMes.reduce((s, r) => s + (Number(r.valor_repasse_motorista) || 0), 0)
         const despesa = (despData ?? []).filter(d => d.data.startsWith(prefix)).reduce((s, d) => s + Number(d.valor), 0)
-        return { data: prefix, receita, despesa, label }
+        return { data: prefix, receita, despesa, repasse, label }
       })
       setGraficoTransfer(pontos)
     }
@@ -351,7 +362,11 @@ export default function EmpresaPage() {
   const temDadosGraficoTransfer = graficoTransfer.some(d => d.receita > 0 || d.despesa > 0)
   const totalRecTransfer = graficoTransfer.reduce((s, d) => s + d.receita, 0)
   const totalDespTransfer = graficoTransfer.reduce((s, d) => s + d.despesa, 0)
-  const lucroTransfer = totalRecTransfer - totalDespTransfer
+  // Repasses ao motorista parceiro saem do caixa — entram no calculo do
+  // lucro (Julimar 2026-12-01: antes somava lucro R$19.744 ignorando os
+  // R$8.674 de repasse; agora reflete o que realmente sobra pra empresa).
+  const totalRepasseTransfer = graficoTransfer.reduce((s, d) => s + d.repasse, 0)
+  const lucroTransfer = totalRecTransfer - totalDespTransfer - totalRepasseTransfer
 
   return (
     <div className="pb-24">
@@ -659,6 +674,14 @@ export default function EmpresaPage() {
                     R$ {totalDespTransfer.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                   </p>
                 </div>
+                {totalRepasseTransfer > 0 && (
+                  <div className="text-center">
+                    <p className="text-[10px] text-gray-400 mb-0.5">Repasse</p>
+                    <p className="text-xs font-bold" style={{ color: '#D97706' }}>
+                      R$ {totalRepasseTransfer.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                    </p>
+                  </div>
+                )}
                 <div className="text-center">
                   <p className="text-[10px] text-gray-400 mb-0.5">Lucro</p>
                   <p className="text-xs font-bold" style={{ color: lucroTransfer >= 0 ? '#0F6E56' : '#E24B4A' }}>
@@ -1012,6 +1035,7 @@ function DashboardRotaFixa({
         data: g.inicio,
         receita: recCob + recAgs,
         despesa: despCob,
+        repasse: 0,  // rota fixa nao usa valor_repasse_motorista (funcionarios)
         label: g.label,
       }
     })

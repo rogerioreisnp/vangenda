@@ -1101,6 +1101,10 @@ export default function AgendamentosPage() {
   // Reembolsaveis sao outro fluxo (voucher/recibo) e nao entram aqui.
   type GastoFicha = { id: string; data: string; categoria: string; descricao: string | null; valor: number; corrida_id: string | null }
   const [gastosFicha, setGastosFicha] = useState<GastoFicha[]>([])
+  // Reembolsos ao motorista JA PAGOS da ficha — entram como linhas extras
+  // no recibo de repasse (Julimar 2026-12-01). Separa dos pendentes (que ja
+  // existem em outra variavel pro modal de baixa).
+  const [reembolsosMotoristaPagosFicha, setReembolsosMotoristaPagosFicha] = useState<GastoFicha[]>([])
   const [modalPDFAberto, setModalPDFAberto] = useState(false)
   // Lista nominal de UM fretamento/excursão (rota fixa) — separada dos
   // passageiros da rota do dia. No par ida-volta, a lista fica na ida.
@@ -2414,6 +2418,20 @@ export default function AgendamentosPage() {
       .order('data', { ascending: true })
       .then(({ data }) => {
         setGastosFicha((data || []) as GastoFicha[])
+      })
+
+    // Reembolsos ao motorista JA PAGOS da ficha. Alimentam o breakdown do
+    // recibo de repasse — o motorista ve "repasse + reembolso estacionamento
+    // = total pago" (Julimar 2026-12-01).
+    supabase.from('despesas_empresa')
+      .select('id, data, categoria, descricao, valor, corrida_id')
+      .in('corrida_id', idsFicha)
+      .eq('reembolsavel', true)
+      .eq('pago_por', 'motorista')
+      .not('motorista_reembolsado_em', 'is', null)
+      .order('data', { ascending: true })
+      .then(({ data }) => {
+        setReembolsosMotoristaPagosFicha((data || []) as GastoFicha[])
       })
 
     // Reload leve do mapa de reembolsos ao motorista, pra pegar despesas que
@@ -3809,6 +3827,21 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
         const mot = motoristaInfo(c, c.motorista_id ?? '')
         if (!mot) return null
         const num = c.numero_reserva ? String(c.numero_reserva) : c.id.slice(-5).toUpperCase()
+        // Breakdown: excedentes aplicados detalhados + reembolsos pagos ao
+        // motorista (estacionamento etc) — Julimar 2026-12-01 quer ver o
+        // total real pago no recibo, nao so o valor_repasse_motorista cru.
+        const excedentesAplicados = (c.excedentes?.aplicado?.itens || []).map(i => ({
+          descricao: i.descricao,
+          // O item tem `total` cobrado do cliente. O repasse do motorista
+          // vem do `pct_repasse` das condicoes: total * pct / 100.
+          // Fallback 100% se nao houver pct (nao deveria acontecer).
+          total_repasse: Math.round(Number(i.total) * (Number(c.excedentes?.condicoes?.pct_repasse ?? 0) || 100) / 100 * 100) / 100,
+        }))
+        const reembolsosPagos = reembolsosMotoristaPagosFicha.filter(r => r.corrida_id === c.id).map(r => ({
+          descricao: r.categoria + (r.descricao ? ` — ${r.descricao}` : ''),
+          valor: Number(r.valor) || 0,
+          data: r.data,
+        }))
         return (
           <ModalGerarReciboRepasse
             empresa={empresaFiscal}
@@ -3826,6 +3859,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               data_hora: c.data_hora,
             }}
             valor_repasse={Number(c.valor_repasse_motorista) || 0}
+            excedentes={excedentesAplicados}
+            reembolsos_pagos={reembolsosPagos}
             data_pagamento={c.data_pagamento}
             forma_pagamento={c.forma_pagamento}
             onFechar={() => setRepasseAberto(null)}
