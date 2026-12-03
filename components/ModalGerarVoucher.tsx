@@ -8,6 +8,7 @@
 import { useState } from 'react'
 import { pdf } from '@react-pdf/renderer'
 import { VoucherPDF, type VoucherEmpresa, type VoucherCliente, type VoucherAtendimento } from './VoucherPDF'
+import { compartilharOuBaixarPdf } from '@/lib/baixar-pdf'
 
 type Props = {
   empresa: VoucherEmpresa
@@ -20,10 +21,24 @@ type Props = {
   modo?: 'voucher' | 'nota_servico'
 }
 
+// Detecta se o aparelho suporta compartilhar ARQUIVO (Web Share Level 2).
+// Nesses navegadores o botao "Baixar" vira "Compartilhar" — abre o SO e
+// o WhatsApp recebe so o PDF, sem link blob (Julimar 2026-12-03).
+function suportaCompartilharArquivo(): boolean {
+  if (typeof window === 'undefined') return false
+  const nav = navigator as any
+  if (typeof nav.share !== 'function' || typeof nav.canShare !== 'function') return false
+  try {
+    const dummy = new File([new Blob(['x'], { type: 'application/pdf' })], 'teste.pdf', { type: 'application/pdf' })
+    return nav.canShare({ files: [dummy] })
+  } catch { return false }
+}
+
 export default function ModalGerarVoucher({ empresa, cliente, atendimento, emailCliente, onFechar, modo = 'voucher' }: Props) {
   const [gerando, setGerando] = useState<null | 'baixar' | 'email'>(null)
   const [erro, setErro] = useState('')
   const [sucesso, setSucesso] = useState('')
+  const [podeCompartilhar] = useState(() => suportaCompartilharArquivo())
   const ehNota = modo === 'nota_servico'
   const docLabel = ehNota ? 'Nota de serviço' : 'Voucher'
   const arquivoPrefixo = ehNota ? 'nota-servico' : 'voucher'
@@ -35,15 +50,17 @@ export default function ModalGerarVoucher({ empresa, cliente, atendimento, email
       const blob = await pdf(
         <VoucherPDF empresa={empresa} cliente={cliente} atendimento={atendimento} modo={modo} />
       ).toBlob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${arquivoPrefixo}-${atendimento.numero || 'reserva'}.pdf`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-      setSucesso(`${docLabel} ${ehNota ? 'baixada' : 'baixado'} com sucesso.`)
+      // Em celular, abre o "Compartilhar" do sistema (WhatsApp, email etc)
+      // mandando o arquivo puro. No desktop ou browser sem suporte, cai no
+      // download tradicional. Evita o link blob aparecer como texto no
+      // WhatsApp (Julimar 2026-12-03).
+      const resultado = await compartilharOuBaixarPdf({
+        blob,
+        nomeArquivo: `${arquivoPrefixo}-${atendimento.numero || 'reserva'}.pdf`,
+        titulo: `${docLabel}${atendimento.numero ? ` ${atendimento.numero}` : ''}`,
+      })
+      if (resultado === 'compartilhado') setSucesso(`${docLabel} ${ehNota ? 'compartilhada' : 'compartilhado'}.`)
+      else if (resultado === 'baixado') setSucesso(`${docLabel} ${ehNota ? 'baixada' : 'baixado'} com sucesso.`)
     } catch (e: any) {
       setErro(e?.message || 'Erro ao gerar PDF')
     } finally {
@@ -115,7 +132,11 @@ export default function ModalGerarVoucher({ empresa, cliente, atendimento, email
         <button onClick={baixarPDF} disabled={gerando !== null}
           className="w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
           style={{ background: '#0F6E56', color: '#fff' }}>
-          {gerando === 'baixar' ? 'Gerando PDF...' : '⬇️ Baixar PDF'}
+          {gerando === 'baixar'
+            ? 'Gerando PDF...'
+            : podeCompartilhar
+              ? '📤 Compartilhar PDF'
+              : '⬇️ Baixar PDF'}
         </button>
 
         <button onClick={enviarPorEmail} disabled={gerando !== null || !emailCliente}

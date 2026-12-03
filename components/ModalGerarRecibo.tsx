@@ -8,6 +8,19 @@ import { useState } from 'react'
 import { pdf } from '@react-pdf/renderer'
 import { ReciboPDF, type ReciboAtendimento, type ReciboReembolso } from './ReciboPDF'
 import type { VoucherEmpresa, VoucherCliente } from './VoucherPDF'
+import { compartilharOuBaixarPdf } from '@/lib/baixar-pdf'
+
+// Compartilhar como arquivo em vez de download evita o link blob aparecer
+// como texto no WhatsApp (Julimar 2026-12-03). So em navegador que suporta.
+function suportaCompartilharArquivo(): boolean {
+  if (typeof window === 'undefined') return false
+  const nav = navigator as any
+  if (typeof nav.share !== 'function' || typeof nav.canShare !== 'function') return false
+  try {
+    const dummy = new File([new Blob(['x'], { type: 'application/pdf' })], 'teste.pdf', { type: 'application/pdf' })
+    return nav.canShare({ files: [dummy] })
+  } catch { return false }
+}
 
 type Props = {
   empresa: VoucherEmpresa
@@ -22,6 +35,7 @@ export default function ModalGerarRecibo({ empresa, cliente, atendimento, reembo
   const [gerando, setGerando] = useState<null | 'baixar' | 'email'>(null)
   const [erro, setErro] = useState('')
   const [sucesso, setSucesso] = useState('')
+  const [podeCompartilhar] = useState(() => suportaCompartilharArquivo())
 
   async function baixar() {
     setErro(''); setSucesso('')
@@ -30,13 +44,13 @@ export default function ModalGerarRecibo({ empresa, cliente, atendimento, reembo
       const blob = await pdf(
         <ReciboPDF empresa={empresa} cliente={cliente} atendimento={atendimento} reembolsos={reembolsos} />
       ).toBlob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `recibo-${atendimento.numero || 'atendimento'}.pdf`
-      document.body.appendChild(a); a.click(); document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-      setSucesso('Recibo baixado.')
+      const resultado = await compartilharOuBaixarPdf({
+        blob,
+        nomeArquivo: `recibo-${atendimento.numero || 'atendimento'}.pdf`,
+        titulo: `Recibo${atendimento.numero ? ` ${atendimento.numero}` : ''}`,
+      })
+      if (resultado === 'compartilhado') setSucesso('Recibo compartilhado.')
+      else if (resultado === 'baixado') setSucesso('Recibo baixado.')
     } catch (e: any) {
       setErro(e?.message || 'Erro ao gerar PDF')
     } finally { setGerando(null) }
@@ -103,7 +117,11 @@ export default function ModalGerarRecibo({ empresa, cliente, atendimento, reembo
         <button onClick={baixar} disabled={gerando !== null}
           className="w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
           style={{ background: '#0F6E56', color: '#fff' }}>
-          {gerando === 'baixar' ? 'Gerando PDF...' : '⬇️ Baixar recibo PDF'}
+          {gerando === 'baixar'
+            ? 'Gerando PDF...'
+            : podeCompartilhar
+              ? '📤 Compartilhar recibo PDF'
+              : '⬇️ Baixar recibo PDF'}
         </button>
 
         <button onClick={enviar} disabled={gerando !== null || !emailCliente}

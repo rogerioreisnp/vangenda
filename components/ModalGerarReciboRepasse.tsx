@@ -13,6 +13,17 @@ import { useState } from 'react'
 import { pdf } from '@react-pdf/renderer'
 import { ReciboRepasseMotoristaPDF, type ReciboRepasseProps } from './ReciboRepasseMotoristaPDF'
 import { formatarTelefoneWhatsApp } from '@/lib/telefone'
+import { compartilharOuBaixarPdf } from '@/lib/baixar-pdf'
+
+function suportaCompartilharArquivo(): boolean {
+  if (typeof window === 'undefined') return false
+  const nav = navigator as any
+  if (typeof nav.share !== 'function' || typeof nav.canShare !== 'function') return false
+  try {
+    const dummy = new File([new Blob(['x'], { type: 'application/pdf' })], 'teste.pdf', { type: 'application/pdf' })
+    return nav.canShare({ files: [dummy] })
+  } catch { return false }
+}
 
 type Props = ReciboRepasseProps & {
   onFechar: () => void
@@ -22,19 +33,20 @@ export default function ModalGerarReciboRepasse({ onFechar, ...props }: Props) {
   const [gerando, setGerando] = useState(false)
   const [erro, setErro] = useState('')
   const [sucesso, setSucesso] = useState('')
+  const [podeCompartilhar] = useState(() => suportaCompartilharArquivo())
 
   async function baixar() {
     setErro(''); setSucesso('')
     setGerando(true)
     try {
       const blob = await pdf(<ReciboRepasseMotoristaPDF {...props} />).toBlob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `repasse-${props.motorista.nome.replace(/[^a-zA-Z0-9]/g, '_')}-${props.atendimento.numero || 'atend'}.pdf`
-      document.body.appendChild(a); a.click(); document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-      setSucesso('Recibo baixado. Compartilhe com o motorista.')
+      const resultado = await compartilharOuBaixarPdf({
+        blob,
+        nomeArquivo: `repasse-${props.motorista.nome.replace(/[^a-zA-Z0-9]/g, '_')}-${props.atendimento.numero || 'atend'}.pdf`,
+        titulo: `Recibo de repasse${props.atendimento.numero ? ` ${props.atendimento.numero}` : ''}`,
+      })
+      if (resultado === 'compartilhado') setSucesso('Recibo compartilhado com o motorista.')
+      else if (resultado === 'baixado') setSucesso('Recibo baixado. Compartilhe com o motorista.')
     } catch (e: any) {
       setErro(e?.message || 'Erro ao gerar PDF')
     } finally { setGerando(false) }
@@ -72,7 +84,11 @@ export default function ModalGerarReciboRepasse({ onFechar, ...props }: Props) {
         <button onClick={baixar} disabled={gerando}
           className="w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
           style={{ background: '#0F6E56', color: '#fff' }}>
-          {gerando ? 'Gerando PDF...' : '⬇️ Baixar recibo PDF'}
+          {gerando
+            ? 'Gerando PDF...'
+            : podeCompartilhar
+              ? '📤 Compartilhar recibo PDF'
+              : '⬇️ Baixar recibo PDF'}
         </button>
 
         <button onClick={abrirWhatsApp} disabled={gerando || !props.motorista.telefone}

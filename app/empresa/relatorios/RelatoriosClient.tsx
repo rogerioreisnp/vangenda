@@ -17,6 +17,7 @@ import { supabase } from '@/lib/supabase'
 import { ReciboConsolidadoPDF, type LinhaConsolidado, type LinhaReembolso } from '@/components/ReciboConsolidadoPDF'
 import { baixarRelatorioExcel } from '@/lib/gerar-relatorio-excel'
 import { agruparFavoritos } from '@/lib/favoritos'
+import { compartilharOuBaixarPdf } from '@/lib/baixar-pdf'
 import type { VoucherEmpresa } from '@/components/VoucherPDF'
 
 type Cliente = {
@@ -221,14 +222,15 @@ export default function RelatoriosPage() {
           modo={modo}
         />
       ).toBlob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
       const nomeCli = (cliente ? nomeExibicao(cliente) : 'diversos').replace(/[^a-zA-Z0-9]/g, '_')
       const prefixo = modo === 'nota_servico' ? 'nota-servico' : 'relatorio'
-      a.href = url
-      a.download = `${prefixo}-${nomeCli}-${dataInicio}-a-${dataFim}.pdf`
-      document.body.appendChild(a); a.click(); document.body.removeChild(a)
-      URL.revokeObjectURL(url)
+      // Compartilhar (Web Share API) em vez de download tradicional pra
+      // evitar o link blob virar texto no WhatsApp (Julimar 2026-12-03).
+      await compartilharOuBaixarPdf({
+        blob,
+        nomeArquivo: `${prefixo}-${nomeCli}-${dataInicio}-a-${dataFim}.pdf`,
+        titulo: `${modo === 'nota_servico' ? 'Nota de serviço' : 'Relatório'} — ${cliente ? nomeExibicao(cliente) : 'Diversos'}`,
+      })
     } catch (e: any) {
       setErro(e?.message || 'Erro ao gerar PDF')
     } finally { setGerando(null) }
