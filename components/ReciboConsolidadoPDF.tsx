@@ -41,7 +41,14 @@ export type ReciboConsolidadoProps = {
   // 'nota_servico' = mesmo layout, so muda o titulo pra "NOTA DE SERVICO"
   // (pedido de cliente 2026-09-23: precisa de um documento consolidado com
   // esse nome). Default 'relatorio' — comportamento antigo preservado.
-  modo?: 'relatorio' | 'nota_servico'
+  // 'recibo_pago' = titulo "RECIBO" + declaracao de quitacao de tudo + bloco
+  // de forma de pagamento e data (Julimar 2026-12-08: gerar recibo pra
+  // uma nota com mais de uma ficha).
+  modo?: 'relatorio' | 'nota_servico' | 'recibo_pago'
+  // Dados de pagamento — so usados no modo 'recibo_pago'. Sem eles o recibo
+  // sai sem o bloco "Forma de pagamento / Data".
+  forma_pagamento?: string | null   // pix, dinheiro, cartao, boleto, transferencia, faturado
+  data_pagamento?: string | null    // yyyy-mm-dd (default: hoje)
 }
 
 const fmtBRL = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -120,14 +127,38 @@ const s = StyleSheet.create({
     borderTop: `1pt solid ${CINZA_BORDA}` as any,
   },
   rodapeLinha: { fontSize: 7, color: CINZA_TXT },
+
+  // Declaracao e assinatura — so no modo recibo_pago
+  declaracao: {
+    fontSize: 10, color: '#111', marginTop: 16, marginBottom: 20,
+    lineHeight: 1.5, textAlign: 'justify',
+  },
+  assinaturaLinha: {
+    marginTop: 40, borderTop: `1pt solid #111` as any, width: '60%', alignSelf: 'center',
+    paddingTop: 4,
+  },
+  assinaturaTxt: { fontSize: 8, color: CINZA_TXT, textAlign: 'center' },
 })
 
-export function ReciboConsolidadoPDF({ empresa, cliente, periodo, linhas, reembolsos = [], modo = 'relatorio' }: ReciboConsolidadoProps) {
-  const tituloDoc = modo === 'nota_servico' ? 'NOTA DE SERVIÇO' : 'RELATÓRIO DE ATENDIMENTOS'
+function formaPagamentoLabel(f?: string | null): string {
+  const m: Record<string, string> = {
+    pix: 'Pix', dinheiro: 'Dinheiro', cartao: 'Cartão',
+    boleto: 'Boleto', transferencia: 'Transferência bancária', faturado: 'Faturado',
+  }
+  return f ? (m[f] || f) : 'Não informada'
+}
+
+export function ReciboConsolidadoPDF({ empresa, cliente, periodo, linhas, reembolsos = [], modo = 'relatorio', forma_pagamento, data_pagamento }: ReciboConsolidadoProps) {
+  const tituloDoc = modo === 'nota_servico'
+    ? 'NOTA DE SERVIÇO'
+    : modo === 'recibo_pago'
+      ? 'RECIBO'
+      : 'RELATÓRIO DE ATENDIMENTOS'
   const totalAtendimentos = linhas.reduce((s, l) => s + Number(l.valor || 0), 0)
   const totalReembolsos = reembolsos.reduce((s, r) => s + Number(r.valor || 0), 0)
   const total = totalAtendimentos + totalReembolsos
   const dataEmissao = new Date().toLocaleDateString('pt-BR')
+  const dataPgto = data_pagamento ? fmtData(data_pagamento) : dataEmissao
   const endEmpresa = [empresa.endereco_rua, empresa.endereco_numero].filter(Boolean).join(', ')
   const cidUF = [empresa.cidade, empresa.estado].filter(Boolean).join('/')
 
@@ -254,14 +285,51 @@ export function ReciboConsolidadoPDF({ empresa, cliente, periodo, linhas, reembo
         {/* Total geral */}
         <View style={s.totalRow}>
           <View>
-            <Text style={s.totalLabel}>Total do período</Text>
+            <Text style={s.totalLabel}>{modo === 'recibo_pago' ? 'Total recebido' : 'Total do período'}</Text>
             <Text style={s.extenso}>({valorPorExtenso(total)})</Text>
           </View>
           <Text style={s.totalValor}>R$ {fmtBRL(total)}</Text>
         </View>
 
-        {/* Pagamento */}
-        {(empresa.chave_pix || empresa.banco_nome) && (
+        {/* Modo recibo_pago: forma de pagamento + data + declaracao + assinatura */}
+        {modo === 'recibo_pago' && (
+          <>
+            <View style={s.faixa}><Text style={s.faixaTitulo}>Pagamento</Text></View>
+            <View style={s.bloco2col}>
+              <View style={s.coluna}>
+                <Text style={s.label}>Forma de pagamento</Text>
+                <Text style={s.valor}>{formaPagamentoLabel(forma_pagamento)}</Text>
+              </View>
+              <View style={s.coluna}>
+                <Text style={s.label}>Data do recebimento</Text>
+                <Text style={s.valor}>{dataPgto}</Text>
+              </View>
+            </View>
+
+            <Text style={s.declaracao}>
+              Declaramos ter recebido de {cliente.nome} a importância de
+              R$ {fmtBRL(total)} ({valorPorExtenso(total)}), referente aos
+              {' '}{linhas.length} atendimento{linhas.length !== 1 ? 's' : ''}
+              {' '}realizado{linhas.length !== 1 ? 's' : ''} no período de
+              {' '}{fmtData(periodo.inicio)} a {fmtData(periodo.fim)},
+              {reembolsos.length > 0 && ` acrescido${reembolsos.length === 1 ? '' : 's'} do${reembolsos.length === 1 ? '' : 's'} reembolso${reembolsos.length === 1 ? '' : 's'} discriminado${reembolsos.length === 1 ? '' : 's'} acima,`}
+              {' '}dando plena e geral quitação pelos serviços prestados.
+            </Text>
+
+            <Text style={{ ...s.valor, textAlign: 'center', marginTop: 8 }}>
+              {empresa.cidade || ''}{empresa.cidade ? ', ' : ''}{dataPgto}
+            </Text>
+
+            <View style={s.assinaturaLinha}>
+              <Text style={s.assinaturaTxt}>{empresa.nome}</Text>
+              {empresa.cnpj && <Text style={s.assinaturaTxt}>CNPJ: {empresa.cnpj}</Text>}
+            </View>
+          </>
+        )}
+
+        {/* Pagamento — formas disponiveis. No recibo nao faz sentido (ja foi
+            pago), so aparece em relatorio e nota de servico. */}
+        {modo !== 'recibo_pago' && (empresa.chave_pix || empresa.banco_nome) && (
           <>
             <View style={s.faixa}><Text style={s.faixaTitulo}>Formas de pagamento</Text></View>
             <View style={s.bloco2col}>

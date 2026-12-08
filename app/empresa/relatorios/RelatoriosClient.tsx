@@ -88,8 +88,15 @@ export default function RelatoriosPage() {
   })
   const [dataFim, setDataFim] = useState<string>(() => toIso(new Date()))
   const [loading, setLoading] = useState(true)
-  const [gerando, setGerando] = useState<null | 'pdf' | 'excel' | 'nota'>(null)
+  const [gerando, setGerando] = useState<null | 'pdf' | 'excel' | 'nota' | 'recibo'>(null)
   const [erro, setErro] = useState('')
+
+  // Recibo consolidado — Julimar 2026-12-08: depois de receber a nota com
+  // varios atendimentos, precisa emitir UM recibo de quitacao. Abre um
+  // card inline com forma de pagamento + data e gera PDF modo 'recibo_pago'.
+  const [mostrarRecibo, setMostrarRecibo] = useState(false)
+  const [reciboForma, setReciboForma] = useState('pix')
+  const [reciboData, setReciboData] = useState<string>(() => toIso(new Date()))
 
   useEffect(() => { carregar() }, [])
   useEffect(() => { if (empresaId) carregarCorridas() }, [empresaId, clienteId, dataInicio, dataFim])
@@ -208,9 +215,10 @@ export default function RelatoriosPage() {
     }
   }
 
-  async function baixarPDF(modo: 'relatorio' | 'nota_servico' = 'relatorio') {
+  async function baixarPDF(modo: 'relatorio' | 'nota_servico' | 'recibo_pago' = 'relatorio') {
     if (!empresa) return
-    setErro(''); setGerando(modo === 'nota_servico' ? 'nota' : 'pdf')
+    setErro('')
+    setGerando(modo === 'nota_servico' ? 'nota' : modo === 'recibo_pago' ? 'recibo' : 'pdf')
     try {
       const blob = await pdf(
         <ReciboConsolidadoPDF
@@ -220,17 +228,25 @@ export default function RelatoriosPage() {
           linhas={linhas}
           reembolsos={reembolsosSelecionados}
           modo={modo}
+          forma_pagamento={modo === 'recibo_pago' ? reciboForma : undefined}
+          data_pagamento={modo === 'recibo_pago' ? reciboData : undefined}
         />
       ).toBlob()
       const nomeCli = (cliente ? nomeExibicao(cliente) : 'diversos').replace(/[^a-zA-Z0-9]/g, '_')
-      const prefixo = modo === 'nota_servico' ? 'nota-servico' : 'relatorio'
+      const prefixo = modo === 'nota_servico' ? 'nota-servico'
+        : modo === 'recibo_pago' ? 'recibo'
+        : 'relatorio'
+      const tituloBase = modo === 'nota_servico' ? 'Nota de serviço'
+        : modo === 'recibo_pago' ? 'Recibo'
+        : 'Relatório'
       // Compartilhar (Web Share API) em vez de download tradicional pra
       // evitar o link blob virar texto no WhatsApp (Julimar 2026-12-03).
       await compartilharOuBaixarPdf({
         blob,
         nomeArquivo: `${prefixo}-${nomeCli}-${dataInicio}-a-${dataFim}.pdf`,
-        titulo: `${modo === 'nota_servico' ? 'Nota de serviço' : 'Relatório'} — ${cliente ? nomeExibicao(cliente) : 'Diversos'}`,
+        titulo: `${tituloBase} — ${cliente ? nomeExibicao(cliente) : 'Diversos'}`,
       })
+      if (modo === 'recibo_pago') setMostrarRecibo(false)
     } catch (e: any) {
       setErro(e?.message || 'Erro ao gerar PDF')
     } finally { setGerando(null) }
@@ -397,6 +413,46 @@ export default function RelatoriosPage() {
           style={{ background: '#fff', color: '#0F6E56', borderColor: '#9FE1CB' }}>
           {gerando === 'nota' ? 'Gerando...' : '📃 Baixar Nota de Serviço PDF (consolidada)'}
         </button>
+
+        {/* Recibo consolidado — Julimar 2026-12-08: depois que recebe o
+            pagamento da nota com varios atendimentos, gera um recibo so.
+            Pede forma + data antes de emitir pra sair como declaracao
+            de quitacao. */}
+        <button onClick={() => setMostrarRecibo(v => !v)} disabled={gerando !== null || linhas.length === 0}
+          className="py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40 border"
+          style={{ background: '#fff', color: '#0F6E56', borderColor: '#9FE1CB' }}>
+          🧾 {mostrarRecibo ? 'Fechar' : 'Gerar recibo (quitação)'}
+        </button>
+
+        {mostrarRecibo && (
+          <div className="bg-white rounded-2xl border border-gray-100 p-4 flex flex-col gap-3">
+            <p className="text-xs text-gray-500">Emite um recibo único (quitação) com todos os atendimentos filtrados acima.</p>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <p className="text-xs font-medium text-gray-500 mb-1">Forma de pagamento</p>
+                <select value={reciboForma} onChange={e => setReciboForma(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600">
+                  <option value="pix">Pix</option>
+                  <option value="dinheiro">Dinheiro</option>
+                  <option value="cartao">Cartão</option>
+                  <option value="transferencia">Transferência bancária</option>
+                  <option value="boleto">Boleto</option>
+                  <option value="faturado">Faturado</option>
+                </select>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-gray-500 mb-1">Data do recebimento</p>
+                <input type="date" value={reciboData} onChange={e => setReciboData(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
+              </div>
+            </div>
+            <button onClick={() => baixarPDF('recibo_pago')} disabled={gerando !== null || linhas.length === 0}
+              className="py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
+              style={{ background: '#0F6E56', color: '#fff' }}>
+              {gerando === 'recibo' ? 'Gerando...' : '🧾 Baixar Recibo PDF'}
+            </button>
+          </div>
+        )}
 
         {erro && <p className="text-xs text-red-600 bg-red-50 px-3 py-2 rounded-xl">{erro}</p>}
 
