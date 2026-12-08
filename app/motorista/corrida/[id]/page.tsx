@@ -78,6 +78,9 @@ type Corrida = {
   repasse_status: 'a_pagar' | 'pago' | null
   repasse_data_pago: string | null
   repasse_forma_pagamento: string | null
+  // Quem paga o repasse: 'empresa' (default) ou 'cliente' (direto no fim
+  // do servico, geralmente em dinheiro). Alexandre 2026-12-08.
+  pagador_repasse: 'empresa' | 'cliente' | null
   // Excedentes da contratacao (hora parada / hora extra). O motorista informa
   // os tempos; o gestor confere e lanca. Ver lib/excedentes.ts.
   excedentes: Excedentes | null
@@ -475,6 +478,11 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
             <>
               <p className="text-sm text-gray-600 mt-1">
                 💰 Seu repasse: <strong>R$ {c.valor_repasse_motorista.toFixed(2).replace('.', ',')}</strong>
+              </p>
+              <p className="text-xs mt-0.5" style={{ color: c.pagador_repasse === 'cliente' ? '#92400E' : '#6B7280' }}>
+                {c.pagador_repasse === 'cliente'
+                  ? '🤝 Pago direto pelo cliente'
+                  : '🏢 Pago pela empresa'}
               </p>
               {/* Status do repasse — quem marca "pago" é o gestor
                   (2026-09-24). Motorista só visualiza. */}

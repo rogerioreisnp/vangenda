@@ -76,6 +76,10 @@ type Corrida = {
   data_pagamento: string | null
   data_prevista_pagamento: string | null
   valor_repasse_motorista: number | null
+  // Quem paga esse repasse ao motorista: 'empresa' (default) ou 'cliente'
+  // (cliente paga em dinheiro no fim do servico e o motorista retem a parte
+  // dele). Alexandre 2026-12-08 via Julimar.
+  pagador_repasse: 'empresa' | 'cliente' | null
   // Repasse ao motorista parceiro pago? Espelho do status_pagamento
   // (cliente -> gestor), agora do lado gestor -> motorista. So faz
   // sentido quando valor_repasse_motorista > 0.
@@ -243,6 +247,8 @@ type FormCorrida = {
   data_prevista_pagamento: string
   preco: string
   valor_repasse_motorista: string
+  // Quem paga o repasse (ver Corrida.pagador_repasse).
+  pagador_repasse: 'empresa' | 'cliente'
   // Repasse da VOLTA de um par ida-volta. Em branco = mesmo valor da ida.
   valor_repasse_volta: string
   // Motorista da VOLTA de um par ida-volta. Em branco = mesmo motorista da ida.
@@ -307,6 +313,7 @@ const FORM_VAZIO: FormCorrida = {
   data_prevista_pagamento: '',
   preco: '',
   valor_repasse_motorista: '',
+  pagador_repasse: 'empresa',
   valor_repasse_volta: '',
   motorista_id_volta: '',
   observacoes: '',
@@ -731,7 +738,7 @@ function agruparPares(corridas: Corrida[]): CorridaAgrupada[] {
 // a query inicial de carregarDados usa e o useEffect de "buscar passado
 // sob demanda" tambem — e tem que ser o mesmo string em ambos pra os
 // registros baterem.
-const COLS_CORRIDAS = 'id, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra, paradas_atendimento'
+const COLS_CORRIDAS = 'id, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra, paradas_atendimento, pagador_repasse'
 
 export default function AgendamentosPage() {
   const searchParams = useSearchParams()
@@ -1539,6 +1546,7 @@ export default function AgendamentosPage() {
       data_prevista_pagamento: c.data_prevista_pagamento || '',
       preco: String(baseValor),
       valor_repasse_motorista: num(baseRepasse),
+      pagador_repasse: (c.pagador_repasse === 'cliente' ? 'cliente' : 'empresa') as 'empresa' | 'cliente',
       // Repasse da volta sempre com o valor gravado nela. Antes ficava em
       // branco quando igual ao da ida e, no duplicar, parecia que nao tinha
       // copiado (Julimar 2026-11-05). Em branco so quando a volta nao tem.
@@ -1829,6 +1837,7 @@ export default function AgendamentosPage() {
       valor_repasse_motorista: form.valor_repasse_motorista.trim()
         ? Math.max(0, parseFloat(form.valor_repasse_motorista.replace(',', '.'))) || null
         : null,
+      pagador_repasse: form.pagador_repasse,
       observacoes: form.observacoes.trim() || null,
       // Lista nova de anexos (varios); legacy e zerada pra nao duplicar a
       // referencia — o form ja carregou o valor da legacy pro array na
@@ -2016,6 +2025,9 @@ export default function AgendamentosPage() {
           passageiros_adicionais: camposComuns.passageiros_adicionais,
           tipo_servico: camposComuns.tipo_servico,
           valor_repasse_motorista: repasseVolta,
+          // Mesma regra do repasse: pagador vale pro par inteiro (Alexandre
+          // 2026-12-08). Se o cliente paga direto na ida, paga direto na volta.
+          pagador_repasse: form.pagador_repasse,
           // Previsao de recebimento vale pro par inteiro (mesmo cliente pagando
           // pelos dois trechos). Julimar 2026-11-28: as voltas ficaram sem o
           // selo "Receber até ..." porque na criacao herdavam, mas na edicao
@@ -2650,7 +2662,14 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
     // O cliente nunca recebe esses blocos.
     if (paraMotorista) {
       const repasse = Number(c.valor_repasse_motorista) || 0
-      if (repasse > 0) msg += `\n\n💰 *Seu repasse:* R$ ${repasse.toFixed(2).replace('.', ',')}`
+      if (repasse > 0) {
+        msg += `\n\n💰 *Seu repasse:* R$ ${repasse.toFixed(2).replace('.', ',')}`
+        // Alexandre 2026-12-08: motorista precisa saber se recebe da empresa
+        // ou se o cliente paga direto a parte dele (geralmente em dinheiro).
+        msg += c.pagador_repasse === 'cliente'
+          ? `\n🤝 _Pago direto pelo cliente_`
+          : `\n🏢 _Pago pela empresa_`
+      }
       if (msgMotoristaFinal.length > 0) msg += `\n\n${msgMotoristaFinal.join('\n')}`
     }
     const ass = paraMotorista && !msgMotoristaRodape ? '' : montarAssinatura()
@@ -5680,6 +5699,36 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 <p className="text-[10px] text-gray-400 mt-1">
                   Deixe em branco pra motorista funcionário (sem repasse).
                   Se o motorista tem % configurado, o valor é calculado automaticamente.
+                </p>
+              </Campo>
+            )}
+
+            {/* Quem paga o repasse (Alexandre 2026-12-08): empresa (padrao)
+                ou cliente direto (dinheiro, Pix do bolso no final do servico).
+                Aparece junto do "Seu repasse" no WhatsApp do motorista e na
+                ficha do app dele, pra ele saber se vai receber da empresa ou
+                pegar direto com o passageiro. */}
+            {form.motorista_id && form.valor_repasse_motorista.trim() && (
+              <Campo label="Como será feito o repasse?">
+                <div className="grid grid-cols-2 gap-2">
+                  {([
+                    { v: 'empresa', label: '🏢 Empresa paga' },
+                    { v: 'cliente', label: '🤝 Cliente paga direto' },
+                  ] as const).map(op => (
+                    <button type="button" key={op.v}
+                      onClick={() => setForm(f => ({ ...f, pagador_repasse: op.v }))}
+                      className="py-2 rounded-lg text-xs font-semibold border"
+                      style={form.pagador_repasse === op.v
+                        ? { background: '#0F6E56', color: '#fff', borderColor: '#0F6E56' }
+                        : { background: '#fff', color: '#374151', borderColor: '#e5e7eb' }}>
+                      {op.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[10px] text-gray-400 mt-1">
+                  {form.pagador_repasse === 'cliente'
+                    ? 'O motorista verá "Pago direto pelo cliente" no app — quem acerta com ele é o passageiro, geralmente em dinheiro ou Pix na hora.'
+                    : 'O motorista verá "Pago pela empresa" no app — você repassa o valor depois que receber do cliente.'}
                 </p>
               </Campo>
             )}
