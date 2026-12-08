@@ -15,7 +15,13 @@ export type ParadaAtendimento = {
   cep?: string | null
   referencia?: string | null
   complemento?: string | null
-  horario?: string | null     // HH:MM
+  horario?: string | null     // HH:MM previsto (planejamento do gestor)
+  // Cronometro de espera (Antonio 2026-12-08 via Julimar): motorista chega
+  // na parada e aperta "iniciar"; ao sair, aperta "encerrar". O sistema
+  // soma o tempo de todas as paradas e aplica em minutos_parada da corrida
+  // (entra no excedente de hora parada).
+  inicio_espera?: string | null  // ISO timestamp
+  fim_espera?: string | null     // ISO timestamp
 }
 
 // Normaliza o que vem do banco (JSONB aceita qualquer coisa).
@@ -35,9 +41,33 @@ export function normalizarParadas(valor: unknown): ParadaAtendimento[] {
       referencia: str(p.referencia),
       complemento: str(p.complemento),
       horario: str(p.horario),
+      inicio_espera: str(p.inicio_espera),
+      fim_espera: str(p.fim_espera),
     })
   }
   return lista
+}
+
+// Minutos de espera de uma parada ja encerrada. Parada em andamento devolve
+// o tempo corrido ate agora (uso em UI, nao em agregados do banco).
+export function minutosDeEspera(p: ParadaAtendimento): number {
+  if (!p.inicio_espera) return 0
+  const ini = Date.parse(p.inicio_espera)
+  if (!isFinite(ini)) return 0
+  const fim = p.fim_espera ? Date.parse(p.fim_espera) : Date.now()
+  if (!isFinite(fim) || fim < ini) return 0
+  return Math.floor((fim - ini) / 60000)
+}
+
+// Soma dos minutos de espera das paradas ENCERRADAS. E o valor que entra no
+// minutos_parada da corrida (parada ainda aberta nao conta, pra nao mentir
+// no excedente antes do motorista encerrar).
+export function somaMinutosParadasEncerradas(lista: ParadaAtendimento[]): number {
+  let total = 0
+  for (const p of lista) {
+    if (p.inicio_espera && p.fim_espera) total += minutosDeEspera(p)
+  }
+  return total
 }
 
 // Lista "limpa" pra gravar: sem campos vazios, so paradas que tem ao menos

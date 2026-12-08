@@ -10,7 +10,11 @@ import { dataHoraBrasilia } from '@/lib/data-hora'
 import { type Excedentes, temCondicoes, formatarMinutos } from '@/lib/excedentes'
 import { listarAnexosMotorista } from '@/lib/anexos-motorista'
 import { listarAnexosObservacoes } from '@/lib/anexos-observacoes'
-import { normalizarParadas, enderecoDaParada, tituloParada } from '@/lib/paradas-atendimento'
+import {
+  type ParadaAtendimento,
+  normalizarParadas, enderecoDaParada, tituloParada,
+  minutosDeEspera, somaMinutosParadasEncerradas,
+} from '@/lib/paradas-atendimento'
 import { ehServicoDispose } from '@/lib/tipo-servico'
 
 type PassageiroExtra = {
@@ -78,6 +82,8 @@ type Corrida = {
   // os tempos; o gestor confere e lanca. Ver lib/excedentes.ts.
   excedentes: Excedentes | null
   minutos_parada: number | null
+  // Paradas intermediarias com cronometro (Alexandre/Antonio 2026-12-08).
+  paradas_atendimento: unknown | null
   minutos_hora_extra: number | null
 }
 
@@ -512,9 +518,15 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
           municipio={c.municipio} cep={c.cep} referencia={c.referencia} complemento={c.complemento}
           fallback={c.origem} />
 
-        {/* Paradas intermediarias do planejamento (Alexandre 2026-12-08:
-            transfer de laboratorio com varias paradas antes do destino). */}
-        {(() => {
+        {/* Paradas intermediarias — planejadas pelo gestor OU adicionadas
+            pelo motorista. Cronometro por parada: motorista aperta "Iniciar"
+            ao chegar e "Encerrar" ao sair; o sistema soma todo o tempo e
+            grava em minutos_parada (vai pra hora parada dos excedentes).
+            Alexandre 2026-12-08 (planejar) + Antonio via Julimar (cronometro). */}
+        {eDele && (c.tipo_servico === 'transfer' || c.tipo_servico === 'disposicao') && (
+          <BlocoParadasMotorista c={c} onPatch={patch => setC(prev => prev ? { ...prev, ...patch } : prev)} />
+        )}
+        {!eDele && (() => {
           const paradas = normalizarParadas((c as any).paradas_atendimento)
           if (paradas.length === 0) return null
           return (
@@ -524,6 +536,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
               </p>
               {paradas.map((p, i) => {
                 const end = enderecoDaParada(p)
+                const min = minutosDeEspera(p)
                 return (
                   <div key={i} className="rounded-xl p-3 flex flex-col gap-1.5" style={{ background: '#F5F9FF', border: '1px solid #BFDBFE' }}>
                     <div className="flex items-center justify-between">
@@ -540,24 +553,10 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
                     {end && end !== tituloParada(p, i) && (
                       <p className="text-xs text-gray-600">{end}</p>
                     )}
-                    {p.referencia && (
-                      <p className="text-xs text-gray-500">Ref: {p.referencia}</p>
-                    )}
-                    {end && (
-                      <div className="grid grid-cols-2 gap-2 mt-1">
-                        <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(end)}`}
-                          target="_blank" rel="noopener noreferrer"
-                          className="py-1.5 rounded-xl text-white text-xs font-semibold text-center flex items-center justify-center gap-1.5"
-                          style={{ background: '#4285F4' }}>
-                          🗺️ Google Maps
-                        </a>
-                        <a href={`https://waze.com/ul?q=${encodeURIComponent(end)}&navigate=yes`}
-                          target="_blank" rel="noopener noreferrer"
-                          className="py-1.5 rounded-xl text-xs font-semibold text-center flex items-center justify-center gap-1.5"
-                          style={{ background: '#33CCFF', color: '#04342C' }}>
-                          🚙 Waze
-                        </a>
-                      </div>
+                    {p.inicio_espera && p.fim_espera && (
+                      <p className="text-xs font-semibold" style={{ color: '#0F6E56' }}>
+                        ✓ Esperou {formatarMinutos(min)}
+                      </p>
                     )}
                   </div>
                 )
@@ -956,6 +955,200 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
         }
         .campo-input:focus { border-color: #0F6E56; }
       `}</style>
+    </div>
+  )
+}
+
+// Paradas da corrida na visao do motorista — lista + cronometro + adicionar.
+// Soma dos minutos encerrados grava em minutos_parada da corrida; gestor
+// usa esse valor pra calcular o excedente de hora parada.
+function BlocoParadasMotorista({ c, onPatch }: {
+  c: Corrida
+  onPatch: (patch: Partial<Corrida>) => void
+}) {
+  const paradasIniciais = normalizarParadas((c as any).paradas_atendimento)
+  const [paradas, setParadas] = useState<ParadaAtendimento[]>(paradasIniciais)
+  const [tick, setTick] = useState(0)
+  const [erro, setErro] = useState('')
+  const [salvando, setSalvando] = useState(false)
+
+  // Faz o cronometro da parada em andamento redesenhar a cada segundo
+  // sem bater no banco (so quando iniciar/encerrar).
+  useEffect(() => {
+    const emEspera = paradas.some(p => p.inicio_espera && !p.fim_espera)
+    if (!emEspera) return
+    const id = setInterval(() => setTick(t => t + 1), 1000)
+    return () => clearInterval(id)
+  }, [paradas])
+
+  // Troca da corrida (ou primeira carga) — resincroniza o estado local.
+  useEffect(() => {
+    setParadas(normalizarParadas((c as any).paradas_atendimento))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [(c as any).paradas_atendimento])
+
+  async function salvarParadas(novas: ParadaAtendimento[]) {
+    setSalvando(true)
+    setErro('')
+    const minTotal = somaMinutosParadasEncerradas(novas)
+    const { data, error } = await supabase.from('corridas_empresa')
+      .update({
+        paradas_atendimento: novas.length > 0 ? novas : null,
+        minutos_parada: minTotal > 0 ? minTotal : null,
+      })
+      .eq('id', c.id)
+      .select('id')
+    setSalvando(false)
+    if (error) { setErro('Erro ao salvar: ' + error.message); return false }
+    if (!data || data.length === 0) { setErro('Sem permissão.'); return false }
+    setParadas(novas)
+    onPatch({
+      paradas_atendimento: novas.length > 0 ? novas : null,
+      minutos_parada: minTotal > 0 ? minTotal : null,
+    } as Partial<Corrida>)
+    return true
+  }
+
+  const iniciar = (i: number) => salvarParadas(paradas.map((p, idx) =>
+    idx === i ? { ...p, inicio_espera: new Date().toISOString(), fim_espera: null } : p))
+  const encerrar = (i: number) => salvarParadas(paradas.map((p, idx) =>
+    idx === i ? { ...p, fim_espera: new Date().toISOString() } : p))
+  const desfazer = (i: number) => {
+    if (!confirm('Apagar os horarios desta parada pra começar de novo?')) return
+    salvarParadas(paradas.map((p, idx) =>
+      idx === i ? { ...p, inicio_espera: null, fim_espera: null } : p))
+  }
+  const adicionar = () => {
+    const nome = prompt('Nome ou local da parada (ex: "Aeroporto GRU", "Casa Sr. João"):') || ''
+    if (!nome.trim()) return
+    salvarParadas([...paradas, { descricao: nome.trim() }])
+  }
+  const remover = (i: number) => {
+    if (!confirm('Remover esta parada?')) return
+    salvarParadas(paradas.filter((_, idx) => idx !== i))
+  }
+
+  const total = somaMinutosParadasEncerradas(paradas)
+  const paradaAberta = paradas.findIndex(p => p.inicio_espera && !p.fim_espera)
+  void tick // forca re-render do cronometro
+
+  return (
+    <div className="bg-white rounded-2xl p-4 border border-gray-100 flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+          🔸 Paradas pelo caminho ({paradas.length})
+        </p>
+        {total > 0 && (
+          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
+            style={{ background: '#FEF3C7', color: '#854F0B' }}>
+            Total parado: {formatarMinutos(total)}
+          </span>
+        )}
+      </div>
+
+      {paradas.length === 0 && (
+        <p className="text-xs text-gray-500 italic">
+          Nenhuma parada registrada. Toque em "+ Adicionar parada" quando parar
+          em algum local pra marcar o tempo.
+        </p>
+      )}
+
+      {paradas.map((p, i) => {
+        const end = enderecoDaParada(p)
+        const emAndamento = !!p.inicio_espera && !p.fim_espera
+        const encerrada = !!p.inicio_espera && !!p.fim_espera
+        const min = minutosDeEspera(p)
+        return (
+          <div key={i} className="rounded-xl p-3 flex flex-col gap-2"
+            style={{
+              background: emAndamento ? '#FEF9E7' : encerrada ? '#F0FDF4' : '#F5F9FF',
+              border: `1px solid ${emAndamento ? '#FAC775' : encerrada ? '#BBF7D0' : '#BFDBFE'}`,
+            }}>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-gray-800">
+                  {i + 1}. {tituloParada(p, i)}
+                </p>
+                {end && end !== tituloParada(p, i) && (
+                  <p className="text-xs text-gray-600 mt-0.5">{end}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                {p.horario && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                    style={{ background: '#DBEAFE', color: '#1D4ED8' }}>
+                    🕐 {p.horario}
+                  </span>
+                )}
+                <button onClick={() => remover(i)} disabled={salvando}
+                  className="text-xs px-1.5 py-0.5 rounded disabled:opacity-40"
+                  style={{ background: '#FCEBEB', color: '#A32D2D' }}>
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {encerrada && (
+              <p className="text-sm font-semibold" style={{ color: '#166534' }}>
+                ✓ Esperou {formatarMinutos(min)}
+              </p>
+            )}
+            {emAndamento && (
+              <p className="text-sm font-bold" style={{ color: '#854F0B' }}>
+                ⏱ Esperando agora · {formatarMinutos(min)}
+              </p>
+            )}
+
+            {end && (
+              <div className="grid grid-cols-2 gap-2">
+                <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(end)}`}
+                  target="_blank" rel="noopener noreferrer"
+                  className="py-1.5 rounded-xl text-white text-xs font-semibold text-center flex items-center justify-center gap-1.5"
+                  style={{ background: '#4285F4' }}>
+                  🗺️ Google Maps
+                </a>
+                <a href={`https://waze.com/ul?q=${encodeURIComponent(end)}&navigate=yes`}
+                  target="_blank" rel="noopener noreferrer"
+                  className="py-1.5 rounded-xl text-xs font-semibold text-center flex items-center justify-center gap-1.5"
+                  style={{ background: '#33CCFF', color: '#04342C' }}>
+                  🚙 Waze
+                </a>
+              </div>
+            )}
+
+            {!p.inicio_espera && (
+              <button onClick={() => iniciar(i)}
+                disabled={salvando || (paradaAberta !== -1 && paradaAberta !== i)}
+                className="w-full py-2.5 rounded-xl text-sm font-bold text-white disabled:opacity-40"
+                style={{ background: '#0F6E56' }}>
+                ▶ Iniciar espera
+              </button>
+            )}
+            {emAndamento && (
+              <button onClick={() => encerrar(i)} disabled={salvando}
+                className="w-full py-2.5 rounded-xl text-sm font-bold text-white disabled:opacity-40"
+                style={{ background: '#A32D2D' }}>
+                ⏹ Encerrar espera
+              </button>
+            )}
+            {encerrada && (
+              <button onClick={() => desfazer(i)} disabled={salvando}
+                className="w-full py-1.5 rounded-xl text-xs font-semibold border disabled:opacity-40"
+                style={{ background: '#fff', color: '#6B7280', borderColor: '#D1D5DB' }}>
+                ↩ Refazer esta espera
+              </button>
+            )}
+          </div>
+        )
+      })}
+
+      <button onClick={adicionar} disabled={salvando}
+        className="w-full py-2.5 rounded-xl text-xs font-semibold border disabled:opacity-40"
+        style={{ background: '#F5F9FF', color: '#1D4ED8', borderColor: '#BFDBFE' }}>
+        + Adicionar parada
+      </button>
+
+      {erro && <p className="text-xs" style={{ color: '#A32D2D' }}>⚠️ {erro}</p>}
     </div>
   )
 }
