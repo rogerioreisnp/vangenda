@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { ordenarFavNome } from '@/lib/favoritos'
 import BotaoFavorito from '@/components/BotaoFavorito'
+import { IDIOMAS, normalizarIdiomas, idiomaDe } from '@/lib/idiomas'
 
 type Motorista = {
   id: string
@@ -20,6 +21,10 @@ type Motorista = {
   valor_fixo_repasse: number | null
   cnh_numero: string | null
   cnh_vencimento: string | null
+  // Codigos ISO 639-1 dos idiomas falados alem do portugues — entra no
+  // filtro/escolha de motorista pra passageiro estrangeiro. Julimar
+  // 2026-12-08, pedido de cliente.
+  idiomas: string[] | null
   veiculos?: VeiculoMotorista[]
 }
 
@@ -55,6 +60,7 @@ type FormMotorista = {
   valor_fixo_repasse: string
   cnh_numero: string
   cnh_vencimento: string
+  idiomas: string[]   // codigos ISO dos idiomas marcados no form
   veiculos: VeiculoMotorista[]
 }
 
@@ -64,7 +70,7 @@ export default function MotoristasPage() {
   const [loading, setLoading] = useState(true)
   const [modalAberto, setModalAberto] = useState(false)
   const [editando, setEditando] = useState<Motorista | null>(null)
-  const [form, setForm] = useState<FormMotorista>({ nome: '', email: '', senha: '', telefone: '', modo_repasse: '', percentual_repasse: '', valor_fixo_repasse: '', cnh_numero: '', cnh_vencimento: '', veiculos: [{ ...VEICULO_VAZIO }] })
+  const [form, setForm] = useState<FormMotorista>({ nome: '', email: '', senha: '', telefone: '', modo_repasse: '', percentual_repasse: '', valor_fixo_repasse: '', cnh_numero: '', cnh_vencimento: '', idiomas: [], veiculos: [{ ...VEICULO_VAZIO }] })
   const [salvando, setSalvando] = useState(false)
   const salvandoRef = useRef(false)
   const [erro, setErro] = useState('')
@@ -95,7 +101,7 @@ export default function MotoristasPage() {
 
     const { data: mots } = await supabase
       .from('motoristas_empresa')
-      .select('id, user_id, nome, telefone, veiculo, placa, cor, status, favorito, percentual_repasse, modo_repasse, valor_fixo_repasse, cnh_numero, cnh_vencimento, veiculos_motorista(id, veiculo, placa, cor, ordem)')
+      .select('id, user_id, nome, telefone, veiculo, placa, cor, status, favorito, percentual_repasse, modo_repasse, valor_fixo_repasse, cnh_numero, cnh_vencimento, idiomas, veiculos_motorista(id, veiculo, placa, cor, ordem)')
       .eq('empresa_id', empresa.id)
       .order('created_at')
 
@@ -110,7 +116,7 @@ export default function MotoristasPage() {
 
   function abrirAdicionar() {
     setEditando(null)
-    setForm({ nome: '', email: '', senha: '', telefone: '', modo_repasse: '', percentual_repasse: '', valor_fixo_repasse: '', cnh_numero: '', cnh_vencimento: '', veiculos: [{ ...VEICULO_VAZIO }] })
+    setForm({ nome: '', email: '', senha: '', telefone: '', modo_repasse: '', percentual_repasse: '', valor_fixo_repasse: '', cnh_numero: '', cnh_vencimento: '', idiomas: [], veiculos: [{ ...VEICULO_VAZIO }] })
     setErro('')
     setModalAberto(true)
   }
@@ -130,6 +136,7 @@ export default function MotoristasPage() {
       valor_fixo_repasse: m.valor_fixo_repasse != null ? String(m.valor_fixo_repasse) : '',
       cnh_numero: m.cnh_numero || '',
       cnh_vencimento: m.cnh_vencimento || '',
+      idiomas: normalizarIdiomas(m.idiomas),
       veiculos: veiculosCarregados,
     })
     setErro('')
@@ -185,6 +192,7 @@ export default function MotoristasPage() {
             valor_fixo_repasse: valorFixoNum,
             cnh_numero: form.cnh_numero.trim() || null,
             cnh_vencimento: form.cnh_vencimento || null,
+            idiomas: form.idiomas.length > 0 ? form.idiomas : null,
             // Validade mudou (renovação)? Zera o alerta já disparado, senão
             // o cron nunca mais avisa sobre o próximo vencimento.
             ...(form.cnh_vencimento !== (editando.cnh_vencimento || '') ? { cnh_alerta_enviado_em: null } : {}),
@@ -250,6 +258,7 @@ export default function MotoristasPage() {
             telefone: form.telefone.trim() || null,
             cnhNumero: form.cnh_numero.trim() || null,
             cnhVencimento: form.cnh_vencimento || null,
+            idiomas: form.idiomas.length > 0 ? form.idiomas : null,
             veiculos: form.veiculos
               .filter(v => v.veiculo.trim() || v.placa.trim() || v.cor.trim())
               .map(v => ({ veiculo: v.veiculo.trim() || null, placa: v.placa.trim() || null, cor: v.cor.trim() || null })),
@@ -432,6 +441,23 @@ export default function MotoristasPage() {
                         </span>
                       )
                     })()}
+                    {(() => {
+                      const codigos = normalizarIdiomas(m.idiomas)
+                      if (codigos.length === 0) return null
+                      return (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {codigos.map(c => {
+                            const i = idiomaDe(c)
+                            return (
+                              <span key={c} className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                                style={{ background: '#EFF6FF', color: '#1D4ED8' }}>
+                                {i.bandeira} {i.nome}
+                              </span>
+                            )
+                          })}
+                        </div>
+                      )
+                    })()}
                   </div>
                   <div className="flex items-start gap-1 flex-shrink-0">
                     <BotaoFavorito ativo={!!m.favorito} onToggle={() => toggleFavorito(m)} />
@@ -563,6 +589,35 @@ export default function MotoristasPage() {
                   className="campo-input" />
               </Campo>
             </div>
+
+            {/* Idiomas falados (alem do portugues). Util pra transfer de
+                estrangeiro (Julimar 2026-12-08, pedido de cliente). O gestor
+                marca o que o motorista fala; depois pode usar na escolha. */}
+            <Campo label="Idiomas que fala (além do português)">
+              <div className="flex flex-wrap gap-1.5">
+                {IDIOMAS.map(idioma => {
+                  const marcado = form.idiomas.includes(idioma.codigo)
+                  return (
+                    <button key={idioma.codigo} type="button"
+                      onClick={() => setForm(f => ({
+                        ...f,
+                        idiomas: marcado
+                          ? f.idiomas.filter(c => c !== idioma.codigo)
+                          : [...f.idiomas, idioma.codigo],
+                      }))}
+                      className="text-xs font-semibold px-2.5 py-1 rounded-full border transition-colors"
+                      style={marcado
+                        ? { background: '#0F6E56', color: '#fff', borderColor: '#0F6E56' }
+                        : { background: '#fff', color: '#374151', borderColor: '#e5e7eb' }}>
+                      {idioma.bandeira} {idioma.nome}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="text-[10px] text-gray-400 mt-1">
+                Toque pra marcar/desmarcar. Deixe vazio se só fala português.
+              </p>
+            </Campo>
 
             {/* Repasse ao motorista parceiro — 3 modos possiveis. Auto-preenche
                 o valor de repasse quando atribuido a um atendimento conforme

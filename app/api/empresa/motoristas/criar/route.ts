@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
     }
 
-    const { nome, email, senha, telefone, veiculo, placa, cor, veiculos, cnhNumero, cnhVencimento } = await req.json()
+    const { nome, email, senha, telefone, veiculo, placa, cor, veiculos, cnhNumero, cnhVencimento, idiomas } = await req.json()
 
     // `veiculos` (array) é o formato novo (múltiplos veículos). Se não vier,
     // cai pro formato antigo (veiculo/placa/cor únicos) por compatibilidade.
@@ -127,6 +127,9 @@ export async function POST(req: NextRequest) {
         status: 'ativo',
         cnh_numero: cnhNumero?.trim() || null,
         cnh_vencimento: cnhVencimento || null,
+        idiomas: Array.isArray(idiomas) && idiomas.length > 0
+          ? idiomas.filter((x: unknown) => typeof x === 'string' && (x as string).trim())
+          : null,
       })
       .select('id')
       .single()
