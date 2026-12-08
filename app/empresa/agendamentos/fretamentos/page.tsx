@@ -15,6 +15,7 @@ import {
   type ParadaAtendimento,
   normalizarParadas, limparParadas,
 } from '@/lib/paradas-atendimento'
+import { ehServicoDispose, aceitaParadasPlanejadas } from '@/lib/tipo-servico'
 import {
   type Excedentes, type CondicoesExcedente,
   temCondicoes, calcularExcedentes, aplicarNoAtendimento, formatarMinutos,
@@ -563,6 +564,10 @@ const TIPO_META: Record<string, TipoMeta> = {
   transfer:   { badge: '🚗 Transfer',   bg: '#EFF6FF', text: '#1D4ED8', clienteLabel: 'Responsável' },
   city_tour:  { badge: '🏙️ City Tour',  bg: '#F0FDF4', text: '#166534', clienteLabel: 'Cliente'     },
   diaria:     { badge: '📆 Diária',     bg: '#FFEDD5', text: '#9A3412', clienteLabel: 'Cliente'     },
+  // Alexandre 2026-12-08: separou o que antes caia tudo em "Diária" com
+  // subtitulo. Mesma mecanica (ehServicoDispose), rotulos diferentes.
+  disposicao: { badge: '⏱️ Disposição', bg: '#FEF3C7', text: '#854F0B', clienteLabel: 'Cliente'     },
+  turismo:    { badge: '🏖️ Turismo',    bg: '#DBEAFE', text: '#1E40AF', clienteLabel: 'Cliente'     },
 }
 function tipoMeta(tipo: string | null): TipoMeta {
   return TIPO_META[tipo ?? ''] ?? { badge: tipo ?? 'Serviço', bg: '#F3F4F6', text: '#6B7280', clienteLabel: 'Cliente' }
@@ -1446,7 +1451,7 @@ export default function AgendamentosPage() {
     // Diaria/city tour nunca tem volta cobrada a parte. Cinto de seguranca
     // pros registros que ficaram com retorno preenchido por causa do bug do
     // toggle (ver o onChange do "Tipo de serviço").
-    const tipoSemVolta = c.tipo_servico === 'diaria' || c.tipo_servico === 'city_tour'
+    const tipoSemVolta = ehServicoDispose(c.tipo_servico)
     // Endereco da VOLTA: o form usa os campos *_retorno_*, gravados na linha da
     // IDA. Par antigo (ou criado sem preencher a volta) so tem o endereco na
     // linha da propria volta — sem isto o editar/duplicar mostrava a volta sem
@@ -1682,7 +1687,7 @@ export default function AgendamentosPage() {
 
   async function salvar() {
     if (!form.cliente_nome.trim()) { setErro('Nome do solicitante é obrigatório'); return }
-    const ehDispose = form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour'
+    const ehDispose = ehServicoDispose(form.tipo_servico)
     if (ehDispose) {
       if (!form.origem.trim()) { setErro('Local de início é obrigatório'); return }
       // Se preencheu um dos campos de término, exige o outro
@@ -1795,25 +1800,25 @@ export default function AgendamentosPage() {
       valor: preco,
       tipo_servico: form.tipo_servico,
       // Diária/City Tour: término estimado + trajetos. Outros tipos gravam null.
-      data_hora_termino: (form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour') && form.data_termino && form.horario_termino
+      data_hora_termino: ehServicoDispose(form.tipo_servico) && form.data_termino && form.horario_termino
         ? `${form.data_termino}T${form.horario_termino}:00`
         : null,
-      trajetos: (form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour') && form.trajetos.some(t => t.trim())
+      trajetos: ehServicoDispose(form.tipo_servico) && form.trajetos.some(t => t.trim())
         ? form.trajetos.map(t => t.trim()).filter(Boolean)
         : null,
-      // Paradas intermediarias (Transfer multi-parada, Alexandre 2026-12-08).
-      // So faz sentido pra Transfer — a diaria/city tour ja tem trajetos; o
+      // Paradas intermediarias (Transfer / Disposicao multi-parada, Alexandre
+      // 2026-12-08). Diaria/city tour/turismo usam `trajetos` livres; o
       // fretamento/excursao e ponto-a-ponto.
-      paradas_atendimento: form.tipo_servico === 'transfer' && form.paradas_atendimento.length > 0
+      paradas_atendimento: aceitaParadasPlanejadas(form.tipo_servico) && form.paradas_atendimento.length > 0
         ? limparParadas(form.paradas_atendimento)
         : null,
       // KM inicial/final — só faz sentido pra corridas rodadas pelo motorista
       // da empresa (transfer, diária, city tour). Fretamento e excursão usam
       // outra estrutura de quilometragem em cobrancas_empresa.
-      km_inicial: (form.tipo_servico === 'transfer' || form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour') && form.km_inicial.trim() !== ''
+      km_inicial: (form.tipo_servico === 'transfer' || ehServicoDispose(form.tipo_servico)) && form.km_inicial.trim() !== ''
         ? parseFloat(form.km_inicial.replace(',', '.'))
         : null,
-      km_final: (form.tipo_servico === 'transfer' || form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour') && form.km_final.trim() !== ''
+      km_final: (form.tipo_servico === 'transfer' || ehServicoDispose(form.tipo_servico)) && form.km_final.trim() !== ''
         ? parseFloat(form.km_final.replace(',', '.'))
         : null,
       forma_pagamento: form.forma_pagamento,
@@ -2748,7 +2753,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
     // Se e diaria ou city tour com trajetos preenchidos, lista os trajetos —
     // reforca com o cliente tudo o que foi rodado no dia.
     const trajetos = (c as any).trajetos as { origem?: string; destino?: string }[] | null | undefined
-    if ((c.tipo_servico === 'diaria' || c.tipo_servico === 'city_tour') && Array.isArray(trajetos) && trajetos.length > 0) {
+    if (ehServicoDispose(c.tipo_servico) && Array.isArray(trajetos) && trajetos.length > 0) {
       const listaValida = trajetos.filter(t => t?.origem || t?.destino)
       if (listaValida.length > 0) {
         msg += `*Trajetos realizados:*\n`
@@ -4207,7 +4212,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 // Considera "dispose" (diária/city_tour) quando o tipo bate OU quando
                 // já tem dados típicos de dispose (trajetos ou término) — cobre caso
                 // do usuário ter salvado com tipo antigo antes das mudanças.
-                const ehDispose = ts === 'diaria' || ts === 'city_tour' || !!corridaFicha.data_hora_termino || trajetosArr.length > 0
+                const ehDispose = ehServicoDispose(ts) || !!corridaFicha.data_hora_termino || trajetosArr.length > 0
                 return (
                   <>
                     {ehDispose ? (
@@ -4237,7 +4242,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   </>
                 )
               })()}
-              {(corridaFicha.tipo_servico === 'diaria' || corridaFicha.tipo_servico === 'city_tour' || !!corridaFicha.data_hora_termino || (Array.isArray(corridaFicha.trajetos) && corridaFicha.trajetos.length > 0)) && (() => {
+              {(ehServicoDispose(corridaFicha.tipo_servico) || !!corridaFicha.data_hora_termino || (Array.isArray(corridaFicha.trajetos) && corridaFicha.trajetos.length > 0)) && (() => {
                 const trajetos = Array.isArray(corridaFicha.trajetos) ? corridaFicha.trajetos : []
                 return (
                   <div className="rounded-xl p-3 mt-1 flex flex-col gap-2" style={{ background: '#F0FDF4', border: '1px solid #BBF7D0' }}>
@@ -4295,7 +4300,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                     - em_andamento / concluida: mostra valores salvos
                   Os INPUTS inline pra registrar KM ficam nos blocos de
                   ação (Marcar como em andamento / Marcar como concluído). */}
-              {(corridaFicha.tipo_servico === 'transfer' || corridaFicha.tipo_servico === 'diaria' || corridaFicha.tipo_servico === 'city_tour') && (corridaFicha.km_inicial != null || corridaFicha.km_final != null) && (() => {
+              {(corridaFicha.tipo_servico === 'transfer' || ehServicoDispose(corridaFicha.tipo_servico)) && (corridaFicha.km_inicial != null || corridaFicha.km_final != null) && (() => {
                 const kmI = corridaFicha.km_inicial
                 const kmF = corridaFicha.km_final
                 const total = kmI != null && kmF != null && kmF >= kmI ? kmF - kmI : null
@@ -5142,7 +5147,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   💬 Enviar ficha ao cliente{voltaDaFicha ? ' (ida)' : ''}
                 </button>
                 {/* KM inicial obrigatório para iniciar corrida (transfer/diária/city_tour) */}
-                {(corridaFicha.tipo_servico === 'transfer' || corridaFicha.tipo_servico === 'diaria' || corridaFicha.tipo_servico === 'city_tour') ? (() => {
+                {(corridaFicha.tipo_servico === 'transfer' || ehServicoDispose(corridaFicha.tipo_servico)) ? (() => {
                   const kmIStr = kmInicialFicha.trim().replace(',', '.')
                   const kmI = parseFloat(kmIStr)
                   const kmValido = !isNaN(kmI) && kmI >= 0
@@ -5203,7 +5208,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   💬 Reenviar ficha ao cliente{voltaDaFicha ? ' (ida)' : ''}
                 </button>
                 {/* KM final obrigatório para finalizar corrida (transfer/diária/city_tour) */}
-                {(corridaFicha.tipo_servico === 'transfer' || corridaFicha.tipo_servico === 'diaria' || corridaFicha.tipo_servico === 'city_tour') ? (() => {
+                {(corridaFicha.tipo_servico === 'transfer' || ehServicoDispose(corridaFicha.tipo_servico)) ? (() => {
                   const kmFStr = kmFinalFicha.trim().replace(',', '.')
                   const kmF = parseFloat(kmFStr)
                   const kmValido = !isNaN(kmF) && kmF >= 0
@@ -5405,7 +5410,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   )}
 
                   {/* Iniciar volta */}
-                  {v.status === 'confirmada' && (v.tipo_servico === 'transfer' || v.tipo_servico === 'diaria' || v.tipo_servico === 'city_tour') && (() => {
+                  {v.status === 'confirmada' && (v.tipo_servico === 'transfer' || ehServicoDispose(v.tipo_servico)) && (() => {
                     const kmI = parseFloat(kmInicialFichaVolta.replace(',', '.'))
                     const kmValido = !isNaN(kmI) && kmI >= 0
                     return (
@@ -5428,7 +5433,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   })()}
 
                   {/* Finalizar volta */}
-                  {v.status === 'em_andamento' && (v.tipo_servico === 'transfer' || v.tipo_servico === 'diaria' || v.tipo_servico === 'city_tour') && (() => {
+                  {v.status === 'em_andamento' && (v.tipo_servico === 'transfer' || ehServicoDispose(v.tipo_servico)) && (() => {
                     const kmF = parseFloat(kmFinalFichaVolta.replace(',', '.'))
                     const kmValido = !isNaN(kmF) && kmF >= 0
                     const kmMenor = kmValido && v.km_inicial != null && kmF < v.km_inicial
@@ -5517,7 +5522,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   // valor/endereco/observacao da volta e, pior, salvar criava
                   // uma segunda corrida fantasma. Desliga junto com o tipo
                   // (Julimar, 2026-08-05).
-                  if (tipo === 'diaria' || tipo === 'city_tour') {
+                  if (ehServicoDispose(tipo)) {
                     return {
                       ...f, tipo_servico: tipo,
                       ida_volta: false,
@@ -5543,8 +5548,10 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 ) : (
                   <>
                     <option value="transfer">Transfer</option>
-                    <option value="city_tour">City Tour</option>
+                    <option value="disposicao">Disposição (por tempo)</option>
                     <option value="diaria">Diária</option>
+                    <option value="turismo">Turismo</option>
+                    <option value="city_tour">City Tour</option>
                   </>
                 )}
               </select>
@@ -5697,8 +5704,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 hora parada passada a tolerancia; diaria/city tour cobra hora
                 extra e km acima da franquia. Valores mudam a cada contratacao.
                 O motorista informa o tempo no app; o gestor lanca na ficha. */}
-            {(form.tipo_servico === 'transfer' || form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour') && (() => {
-              const ehDiaria = form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour'
+            {(form.tipo_servico === 'transfer' || ehServicoDispose(form.tipo_servico)) && (() => {
+              const ehDiaria = ehServicoDispose(form.tipo_servico)
               const algumPreenchido = [form.exc_franquia_horas, form.exc_franquia_km, form.exc_valor_hora_extra, form.exc_valor_km,
                 form.exc_tolerancia_min, form.exc_valor_hora_parada, form.exc_pct_repasse].some(v => v.trim())
               const precoNum = parseFloat(form.preco.replace(',', '.'))
@@ -5781,15 +5788,15 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
 
             <div className="rounded-xl px-3 py-3" style={{ background: '#E6F1FB' }}>
               <p className="text-xs font-semibold mb-2" style={{ color: '#0C447C' }}>
-                {form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour' ? '🚗 Serviço' : '🚗 Ida'}
+                {ehServicoDispose(form.tipo_servico) ? '🚗 Serviço' : '🚗 Ida'}
               </p>
 
-              <Campo label={form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour' ? 'Local de início *' : 'Origem *'}>
+              <Campo label={ehServicoDispose(form.tipo_servico) ? 'Local de início *' : 'Origem *'}>
                 <input
                   value={form.origem}
                   onChange={e => setForm(f => ({ ...f, origem: e.target.value }))}
                   readOnly={camposRotaBloqueados}
-                  placeholder={form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour' ? 'Ex: Aeroporto, hotel, residência do cliente' : 'Ex: Aeroporto Internacional'}
+                  placeholder={ehServicoDispose(form.tipo_servico) ? 'Ex: Aeroporto, hotel, residência do cliente' : 'Ex: Aeroporto Internacional'}
                   className="campo-input"
                   style={{
                     background: camposRotaBloqueados ? '#f9fafb' : '#fff',
@@ -5798,12 +5805,12 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 />
               </Campo>
 
-              <Campo label={form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour' ? 'Destino principal (opcional)' : 'Destino *'}>
+              <Campo label={ehServicoDispose(form.tipo_servico) ? 'Destino principal (opcional)' : 'Destino *'}>
                 <input
                   value={form.destino}
                   onChange={e => setForm(f => ({ ...f, destino: e.target.value }))}
                   readOnly={camposRotaBloqueados}
-                  placeholder={form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour' ? 'Ex: Petrópolis, Campo do Grêmio (deixe vazio se ainda não sabe)' : 'Ex: Hotel Tropical'}
+                  placeholder={ehServicoDispose(form.tipo_servico) ? 'Ex: Petrópolis, Campo do Grêmio (deixe vazio se ainda não sabe)' : 'Ex: Hotel Tropical'}
                   className="campo-input"
                   style={{
                     background: camposRotaBloqueados ? '#f9fafb' : '#fff',
@@ -5817,7 +5824,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   origem e destino (ex: busca pacientes nas casas, deixa no
                   aeroporto). So faz sentido em transfer. Lista ordenada,
                   cada parada tem descricao/endereco/horario. */}
-              {form.tipo_servico === 'transfer' && (
+              {aceitaParadasPlanejadas(form.tipo_servico) && (
                 <div className="rounded-xl p-3 flex flex-col gap-2"
                   style={{ background: '#F5F9FF', border: '1px solid #BFDBFE' }}>
                   <div className="flex items-center justify-between">
@@ -6013,12 +6020,12 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               )}
 
               <div className="grid grid-cols-2 gap-2">
-                <Campo label={form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour' ? 'Data de início *' : 'Data *'}>
+                <Campo label={ehServicoDispose(form.tipo_servico) ? 'Data de início *' : 'Data *'}>
                   <input type="date" value={form.data}
                     onChange={e => setForm(f => ({ ...f, data: e.target.value }))}
                     className="campo-input" />
                 </Campo>
-                <Campo label={form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour' ? 'Hora de início *' : 'Horário de saída *'}>
+                <Campo label={ehServicoDispose(form.tipo_servico) ? 'Hora de início *' : 'Horário de saída *'}>
                   <SelectHorario value={form.horario}
                     onChange={v => setForm(f => ({ ...f, horario: v }))} />
                 </Campo>
@@ -6026,7 +6033,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
             </div>
 
             {/* Diária e City Tour: término estimado (editável, opcional) + trajetos */}
-            {(form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour') && (
+            {ehServicoDispose(form.tipo_servico) && (
               <>
                 <div className="rounded-xl p-4 flex flex-col gap-2" style={{ background: '#FFF7ED', border: '1px solid #FED7AA' }}>
                   <p className="text-xs font-semibold" style={{ color: '#9A3412' }}>
@@ -6081,7 +6088,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               </>
             )}
 
-            {!corridaEditando && form.tipo_servico !== 'diaria' && form.tipo_servico !== 'city_tour' && (
+            {!corridaEditando && !ehServicoDispose(form.tipo_servico) && (
               <div className="flex items-center justify-between rounded-xl px-4 py-3"
                 style={{ background: '#f9fafb', border: '1px solid #e5e7eb' }}>
                 <div>
@@ -6674,7 +6681,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 blocos: KM da ida (azul) e KM da volta (roxo). Cada ponta
                 grava em sua própria linha em corridas_empresa. Julimar
                 pediu isso quando ida e volta são em dias distintos. */}
-            {(form.tipo_servico === 'transfer' || form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour') && (
+            {(form.tipo_servico === 'transfer' || ehServicoDispose(form.tipo_servico)) && (
               <>
                 {(() => {
                   const kmI = parseFloat((form.km_inicial || '').replace(',', '.'))

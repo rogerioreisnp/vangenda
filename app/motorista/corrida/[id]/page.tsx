@@ -11,6 +11,7 @@ import { type Excedentes, temCondicoes, formatarMinutos } from '@/lib/excedentes
 import { listarAnexosMotorista } from '@/lib/anexos-motorista'
 import { listarAnexosObservacoes } from '@/lib/anexos-observacoes'
 import { normalizarParadas, enderecoDaParada, tituloParada } from '@/lib/paradas-atendimento'
+import { ehServicoDispose } from '@/lib/tipo-servico'
 
 type PassageiroExtra = {
   nome: string; telefone: string; numero_voo?: string | null
@@ -361,7 +362,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
   const eDele = motEmpresaId != null && c.motorista_id === motEmpresaId
 
   const st = STATUS_META[c.status] ?? { bg: '#F3F4F6', text: '#6B7280', label: c.status }
-  const ehDispose = c.tipo_servico === 'diaria' || c.tipo_servico === 'city_tour'
+  const ehDispose = ehServicoDispose(c.tipo_servico)
   // Passageiro 1 (quem viaja) e o Solicitante (quem contratou/pediu) sao
   // pessoas diferentes quando o form tem os dois preenchidos. So cai no
   // cliente_nome/cliente_telefone (dados do solicitante) quando NAO existe

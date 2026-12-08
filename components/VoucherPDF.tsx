@@ -173,6 +173,8 @@ function enderecoLinhaEmpresa(e: VoucherEmpresa): string {
 function tipoServicoLabel(t?: string | null): string {
   if (t === 'diaria') return 'Diária'
   if (t === 'city_tour') return 'City tour'
+  if (t === 'disposicao') return 'Disposição'
+  if (t === 'turismo') return 'Turismo'
   return 'Transfer'
 }
 

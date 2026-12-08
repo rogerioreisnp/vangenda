@@ -7,6 +7,7 @@
 // ve dados brutos alem do que retornamos.
 import { createClient } from '@supabase/supabase-js'
 import Link from 'next/link'
+import { ehServicoDispose } from '@/lib/tipo-servico'
 
 export const dynamic = 'force-dynamic'
 
@@ -138,7 +139,7 @@ export default async function DisponibilidadePage({ params }: { params: { slug: 
                     // Diaria/city tour: mostra fim se preenchido — cliente sabe
                     // que motorista fica ocupado o dia todo.
                     let extra = ''
-                    if ((a.tipo_servico === 'diaria' || a.tipo_servico === 'city_tour') && a.data_hora_termino) {
+                    if (ehServicoDispose(a.tipo_servico) && a.data_hora_termino) {
                       const fimDia = a.data_hora_termino.slice(0, 10) === dia
                         ? a.data_hora_termino.slice(11, 16)
                         : `${a.data_hora_termino.slice(8, 10)}/${a.data_hora_termino.slice(5, 7)} ${a.data_hora_termino.slice(11, 16)}`

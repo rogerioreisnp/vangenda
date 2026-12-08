@@ -1,0 +1,23 @@
+// Tipos de servico do transfer e helpers.
+//
+// Historico: no comeco existiam Transfer, City Tour e Diaria. Em 2026-12-08
+// Alexandre pediu dois tipos novos pra separar o que ele e o Julimar usavam
+// como "Diaria" com subtitulo:
+//   - Disposicao  : carro a disposicao POR TEMPO (fracao de dia — 1-2h)
+//   - Turismo     : day-use ou viagem curta (1-2 dias), passeio turistico
+//
+// Comportamentalmente os 4 abaixo seguem a mesma logica: nao tem "volta"
+// como par ida/volta, podem ter data_termino, trajetos e KM.
+
+export const TIPOS_DISPOSE = ['diaria', 'city_tour', 'disposicao', 'turismo'] as const
+export type TipoDispose = typeof TIPOS_DISPOSE[number]
+
+export function ehServicoDispose(tipo: string | null | undefined): boolean {
+  return !!tipo && (TIPOS_DISPOSE as readonly string[]).includes(tipo)
+}
+
+// Transfer multi-parada faz sentido em transfer e disposicao (roteiro
+// definido). Diaria/city_tour/turismo usam `trajetos` livres do motorista.
+export function aceitaParadasPlanejadas(tipo: string | null | undefined): boolean {
+  return tipo === 'transfer' || tipo === 'disposicao'
+}
