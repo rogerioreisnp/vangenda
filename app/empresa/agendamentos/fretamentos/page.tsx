@@ -12,6 +12,10 @@ import { agruparFavoritos } from '@/lib/favoritos'
 import { listarAnexosMotorista } from '@/lib/anexos-motorista'
 import { listarAnexosObservacoes } from '@/lib/anexos-observacoes'
 import {
+  type ParadaAtendimento,
+  normalizarParadas, limparParadas,
+} from '@/lib/paradas-atendimento'
+import {
   type Excedentes, type CondicoesExcedente,
   temCondicoes, calcularExcedentes, aplicarNoAtendimento, formatarMinutos,
 } from '@/lib/excedentes'
@@ -113,6 +117,9 @@ type Corrida = {
   retorno_destino: string | null
   data_hora_termino: string | null
   trajetos: string[] | null
+  // Paradas planejadas pelo gestor no transfer (origem -> paradas -> destino).
+  // Pedido do Alexandre 2026-12-08. Ver lib/paradas-atendimento.ts.
+  paradas_atendimento: unknown | null
   km_inicial: number | null
   km_final: number | null
   iniciado_em: string | null
@@ -217,6 +224,8 @@ type FormCorrida = {
   data_termino: string
   horario_termino: string
   trajetos: string[]
+  // Paradas planejadas (Transfer multi-parada: origem -> paradas -> destino).
+  paradas_atendimento: ParadaAtendimento[]
   km_inicial: string
   km_final: string
   // KM da volta — separados dos da ida quando é par ida-volta. Cada linha
@@ -287,7 +296,7 @@ const FORM_VAZIO: FormCorrida = {
   municipio_retorno_embarque: '', cep_retorno_embarque: '', referencia_retorno_embarque: '', complemento_retorno_embarque: '',
   rua_retorno_desembarque: '', numero_retorno_desembarque: '', bairro_retorno_desembarque: '',
   municipio_retorno_desembarque: '', cep_retorno_desembarque: '', referencia_retorno_desembarque: '', complemento_retorno_desembarque: '',
-  data_termino: '', horario_termino: '', trajetos: [],
+  data_termino: '', horario_termino: '', trajetos: [], paradas_atendimento: [],
   km_inicial: '', km_final: '', km_inicial_volta: '', km_final_volta: '',
   passageiros_adicionais: [],
   forma_pagamento: 'a_definir',
@@ -717,7 +726,7 @@ function agruparPares(corridas: Corrida[]): CorridaAgrupada[] {
 // a query inicial de carregarDados usa e o useEffect de "buscar passado
 // sob demanda" tambem — e tem que ser o mesmo string em ambos pra os
 // registros baterem.
-const COLS_CORRIDAS = 'id, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra'
+const COLS_CORRIDAS = 'id, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra, paradas_atendimento'
 
 export default function AgendamentosPage() {
   const searchParams = useSearchParams()
@@ -1500,6 +1509,7 @@ export default function AgendamentosPage() {
       data_termino: c.data_hora_termino ? c.data_hora_termino.slice(0, 10) : '',
       horario_termino: c.data_hora_termino ? c.data_hora_termino.slice(11, 16) : '',
       trajetos: Array.isArray(c.trajetos) ? c.trajetos : [],
+      paradas_atendimento: normalizarParadas(c.paradas_atendimento),
       km_inicial: c.km_inicial != null ? String(c.km_inicial) : '',
       km_final: c.km_final != null ? String(c.km_final) : '',
       // KM da volta vem da OUTRA linha do par (voltaId). Se link público
@@ -1790,6 +1800,12 @@ export default function AgendamentosPage() {
         : null,
       trajetos: (form.tipo_servico === 'diaria' || form.tipo_servico === 'city_tour') && form.trajetos.some(t => t.trim())
         ? form.trajetos.map(t => t.trim()).filter(Boolean)
+        : null,
+      // Paradas intermediarias (Transfer multi-parada, Alexandre 2026-12-08).
+      // So faz sentido pra Transfer — a diaria/city tour ja tem trajetos; o
+      // fretamento/excursao e ponto-a-ponto.
+      paradas_atendimento: form.tipo_servico === 'transfer' && form.paradas_atendimento.length > 0
+        ? limparParadas(form.paradas_atendimento)
         : null,
       // KM inicial/final — só faz sentido pra corridas rodadas pelo motorista
       // da empresa (transfer, diária, city tour). Fretamento e excursão usam
@@ -5795,6 +5811,168 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   }}
                 />
               </Campo>
+
+              {/* Paradas intermediarias — Alexandre 2026-12-08: atende
+                  laboratorios e precisa planejar rota com N paradas entre
+                  origem e destino (ex: busca pacientes nas casas, deixa no
+                  aeroporto). So faz sentido em transfer. Lista ordenada,
+                  cada parada tem descricao/endereco/horario. */}
+              {form.tipo_servico === 'transfer' && (
+                <div className="rounded-xl p-3 flex flex-col gap-2"
+                  style={{ background: '#F5F9FF', border: '1px solid #BFDBFE' }}>
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-semibold" style={{ color: '#0C447C' }}>
+                      🔸 Paradas pelo caminho ({form.paradas_atendimento.length})
+                    </p>
+                    <button type="button"
+                      onClick={() => setForm(f => ({
+                        ...f,
+                        paradas_atendimento: [...f.paradas_atendimento, {}],
+                      }))}
+                      className="text-xs font-semibold" style={{ color: '#1D4ED8' }}>
+                      + Adicionar parada
+                    </button>
+                  </div>
+                  {form.paradas_atendimento.length === 0 && (
+                    <p className="text-[11px]" style={{ color: '#4B7BAA' }}>
+                      Opcional. Use quando houver paradas entre a origem e o destino
+                      (ex: buscar pacientes em casa antes de levar ao laboratório).
+                    </p>
+                  )}
+                  {form.paradas_atendimento.map((p, idx) => (
+                    <div key={idx} className="rounded-lg p-2.5 flex flex-col gap-2 bg-white"
+                      style={{ border: '1px solid #BFDBFE' }}>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-semibold" style={{ color: '#0C447C' }}>
+                          Parada {idx + 1}
+                        </span>
+                        <div className="flex gap-1">
+                          {idx > 0 && (
+                            <button type="button"
+                              onClick={() => setForm(f => {
+                                const n = [...f.paradas_atendimento]
+                                ;[n[idx - 1], n[idx]] = [n[idx], n[idx - 1]]
+                                return { ...f, paradas_atendimento: n }
+                              })}
+                              title="Mover pra cima"
+                              className="text-xs px-1.5 py-0.5 rounded border"
+                              style={{ borderColor: '#BFDBFE', color: '#1D4ED8' }}>
+                              ↑
+                            </button>
+                          )}
+                          {idx < form.paradas_atendimento.length - 1 && (
+                            <button type="button"
+                              onClick={() => setForm(f => {
+                                const n = [...f.paradas_atendimento]
+                                ;[n[idx], n[idx + 1]] = [n[idx + 1], n[idx]]
+                                return { ...f, paradas_atendimento: n }
+                              })}
+                              title="Mover pra baixo"
+                              className="text-xs px-1.5 py-0.5 rounded border"
+                              style={{ borderColor: '#BFDBFE', color: '#1D4ED8' }}>
+                              ↓
+                            </button>
+                          )}
+                          <button type="button"
+                            onClick={() => setForm(f => ({
+                              ...f,
+                              paradas_atendimento: f.paradas_atendimento.filter((_, i) => i !== idx),
+                            }))}
+                            className="text-xs px-1.5 py-0.5 rounded"
+                            style={{ background: '#FCEBEB', color: '#A32D2D' }}>
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        value={p.descricao || ''}
+                        onChange={e => setForm(f => ({
+                          ...f,
+                          paradas_atendimento: f.paradas_atendimento.map((x, i) =>
+                            i === idx ? { ...x, descricao: e.target.value } : x),
+                        }))}
+                        placeholder="Nome / descrição (ex: Casa Sr. João)"
+                        className="campo-input"
+                      />
+                      <input
+                        type="time"
+                        value={p.horario || ''}
+                        onChange={e => setForm(f => ({
+                          ...f,
+                          paradas_atendimento: f.paradas_atendimento.map((x, i) =>
+                            i === idx ? { ...x, horario: e.target.value } : x),
+                        }))}
+                        className="campo-input"
+                        style={{ maxWidth: 140 }}
+                      />
+                      <div style={{ display: 'grid', gridTemplateColumns: '70% 30%', gap: '6px' }}>
+                        <input
+                          value={p.rua || ''}
+                          onChange={e => setForm(f => ({
+                            ...f,
+                            paradas_atendimento: f.paradas_atendimento.map((x, i) =>
+                              i === idx ? { ...x, rua: e.target.value } : x),
+                          }))}
+                          placeholder="Rua / Logradouro"
+                          className="campo-input"
+                        />
+                        <input
+                          value={p.numero || ''}
+                          onChange={e => setForm(f => ({
+                            ...f,
+                            paradas_atendimento: f.paradas_atendimento.map((x, i) =>
+                              i === idx ? { ...x, numero: e.target.value } : x),
+                          }))}
+                          placeholder="Nº"
+                          className="campo-input"
+                        />
+                      </div>
+                      <input
+                        value={p.bairro || ''}
+                        onChange={e => setForm(f => ({
+                          ...f,
+                          paradas_atendimento: f.paradas_atendimento.map((x, i) =>
+                            i === idx ? { ...x, bairro: e.target.value } : x),
+                        }))}
+                        placeholder="Bairro"
+                        className="campo-input"
+                      />
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                        <input
+                          value={p.municipio || ''}
+                          onChange={e => setForm(f => ({
+                            ...f,
+                            paradas_atendimento: f.paradas_atendimento.map((x, i) =>
+                              i === idx ? { ...x, municipio: e.target.value } : x),
+                          }))}
+                          placeholder="Município"
+                          className="campo-input"
+                        />
+                        <input
+                          value={p.cep || ''}
+                          onChange={e => setForm(f => ({
+                            ...f,
+                            paradas_atendimento: f.paradas_atendimento.map((x, i) =>
+                              i === idx ? { ...x, cep: e.target.value } : x),
+                          }))}
+                          placeholder="CEP"
+                          className="campo-input"
+                        />
+                      </div>
+                      <input
+                        value={p.referencia || ''}
+                        onChange={e => setForm(f => ({
+                          ...f,
+                          paradas_atendimento: f.paradas_atendimento.map((x, i) =>
+                            i === idx ? { ...x, referencia: e.target.value } : x),
+                        }))}
+                        placeholder="Ponto de referência (opcional)"
+                        className="campo-input"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {/* Enderecos ja usados por esse cliente (embarque/desembarque
                   de vezes anteriores) — toque preenche Origem se estiver

@@ -10,6 +10,7 @@ import { dataHoraBrasilia } from '@/lib/data-hora'
 import { type Excedentes, temCondicoes, formatarMinutos } from '@/lib/excedentes'
 import { listarAnexosMotorista } from '@/lib/anexos-motorista'
 import { listarAnexosObservacoes } from '@/lib/anexos-observacoes'
+import { normalizarParadas, enderecoDaParada, tituloParada } from '@/lib/paradas-atendimento'
 
 type PassageiroExtra = {
   nome: string; telefone: string; numero_voo?: string | null
@@ -509,6 +510,60 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
           rua={c.rua} numero={c.numero} bairro={c.bairro}
           municipio={c.municipio} cep={c.cep} referencia={c.referencia} complemento={c.complemento}
           fallback={c.origem} />
+
+        {/* Paradas intermediarias do planejamento (Alexandre 2026-12-08:
+            transfer de laboratorio com varias paradas antes do destino). */}
+        {(() => {
+          const paradas = normalizarParadas((c as any).paradas_atendimento)
+          if (paradas.length === 0) return null
+          return (
+            <div className="bg-white rounded-2xl p-4 border border-gray-100 flex flex-col gap-3">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                🔸 Paradas pelo caminho ({paradas.length})
+              </p>
+              {paradas.map((p, i) => {
+                const end = enderecoDaParada(p)
+                return (
+                  <div key={i} className="rounded-xl p-3 flex flex-col gap-1.5" style={{ background: '#F5F9FF', border: '1px solid #BFDBFE' }}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-semibold text-gray-800">
+                        {i + 1}. {tituloParada(p, i)}
+                      </span>
+                      {p.horario && (
+                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full"
+                          style={{ background: '#DBEAFE', color: '#1D4ED8' }}>
+                          🕐 {p.horario}
+                        </span>
+                      )}
+                    </div>
+                    {end && end !== tituloParada(p, i) && (
+                      <p className="text-xs text-gray-600">{end}</p>
+                    )}
+                    {p.referencia && (
+                      <p className="text-xs text-gray-500">Ref: {p.referencia}</p>
+                    )}
+                    {end && (
+                      <div className="grid grid-cols-2 gap-2 mt-1">
+                        <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(end)}`}
+                          target="_blank" rel="noopener noreferrer"
+                          className="py-1.5 rounded-xl text-white text-xs font-semibold text-center flex items-center justify-center gap-1.5"
+                          style={{ background: '#4285F4' }}>
+                          🗺️ Google Maps
+                        </a>
+                        <a href={`https://waze.com/ul?q=${encodeURIComponent(end)}&navigate=yes`}
+                          target="_blank" rel="noopener noreferrer"
+                          className="py-1.5 rounded-xl text-xs font-semibold text-center flex items-center justify-center gap-1.5"
+                          style={{ background: '#33CCFF', color: '#04342C' }}>
+                          🚙 Waze
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )
+        })()}
 
         {/* Endereço de desembarque estruturado */}
         <BlocoEndereco titulo="🏁 Endereço de desembarque"
