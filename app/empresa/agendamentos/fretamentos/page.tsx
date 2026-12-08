@@ -2668,7 +2668,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
         // ou se o cliente paga direto a parte dele (geralmente em dinheiro).
         msg += c.pagador_repasse === 'cliente'
           ? `\n🤝 _Pago direto pelo cliente_`
-          : `\n🏢 _Pago pela empresa_`
+          : `\n🏢 _Pago por ${empresaNome || 'a empresa'}_`
       }
       if (msgMotoristaFinal.length > 0) msg += `\n\n${msgMotoristaFinal.join('\n')}`
     }
@@ -5728,7 +5728,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 <p className="text-[10px] text-gray-400 mt-1">
                   {form.pagador_repasse === 'cliente'
                     ? 'O motorista verá "Pago direto pelo cliente" no app — quem acerta com ele é o passageiro, geralmente em dinheiro ou Pix na hora.'
-                    : 'O motorista verá "Pago pela empresa" no app — você repassa o valor depois que receber do cliente.'}
+                    : `O motorista verá "Pago por ${empresaNome || 'a empresa'}" no app — você repassa o valor depois que receber do cliente.`}
                 </p>
               </Campo>
             )}

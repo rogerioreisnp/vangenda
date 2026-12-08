@@ -81,6 +81,10 @@ type Corrida = {
   // Quem paga o repasse: 'empresa' (default) ou 'cliente' (direto no fim
   // do servico, geralmente em dinheiro). Alexandre 2026-12-08.
   pagador_repasse: 'empresa' | 'cliente' | null
+  // Nome da empresa contratante — resolvido pelo join `empresas(nome)`.
+  // Alexandre 2026-12-08: no lugar de "Pago pela empresa" mostrar o nome
+  // (AAJP Transportes, Alternativa Move, etc.) pra nao confundir o cliente.
+  empresas?: { nome: string | null } | null
   // Excedentes da contratacao (hora parada / hora extra). O motorista informa
   // os tempos; o gestor confere e lanca. Ver lib/excedentes.ts.
   excedentes: Excedentes | null
@@ -162,7 +166,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
 
     const { data } = await supabase
       .from('corridas_empresa')
-      .select('*')
+      .select('*, empresas(nome)')
       .eq('id', params.id)
       .maybeSingle()
     if (data) {
@@ -482,7 +486,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
               <p className="text-xs mt-0.5" style={{ color: c.pagador_repasse === 'cliente' ? '#92400E' : '#6B7280' }}>
                 {c.pagador_repasse === 'cliente'
                   ? '🤝 Pago direto pelo cliente'
-                  : '🏢 Pago pela empresa'}
+                  : `🏢 Pago por ${c.empresas?.nome || 'a empresa'}`}
               </p>
               {/* Status do repasse — quem marca "pago" é o gestor
                   (2026-09-24). Motorista só visualiza. */}
