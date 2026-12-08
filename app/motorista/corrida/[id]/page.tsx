@@ -62,6 +62,10 @@ type Corrida = {
   retorno_origem: string | null
   retorno_destino: string | null
   forma_pagamento: string | null
+  // Data em que o gestor espera receber o cliente — serve pra o motorista
+  // saber a previsao do proprio repasse (Julimar 2026-12-08: "a data de
+  // recebimento pro motorista ja ficar ciente que vai receber naquela data").
+  data_prevista_pagamento: string | null
   valor_repasse_motorista: number | null
   // Status do repasse (2026-09-24) — motorista só visualiza, quem
   // marca é o gestor. Padrão 'a_pagar' até o gestor dar baixa.
@@ -444,6 +448,19 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
           {c.forma_pagamento && (
             <p className="text-sm text-gray-600 mt-1">
               💳 Pagamento: <strong>{FORMA_PAGAMENTO_LABEL[c.forma_pagamento] ?? c.forma_pagamento}</strong>
+              {c.data_prevista_pagamento && c.repasse_status !== 'pago' && (
+                <>
+                  {' · '}
+                  <span style={{ color: '#92400E' }}>
+                    🕐 previsão: {c.data_prevista_pagamento.split('-').reverse().join('/')}
+                  </span>
+                </>
+              )}
+            </p>
+          )}
+          {!c.forma_pagamento && c.data_prevista_pagamento && c.repasse_status !== 'pago' && (
+            <p className="text-sm mt-1" style={{ color: '#92400E' }}>
+              🕐 Previsão de recebimento: <strong>{c.data_prevista_pagamento.split('-').reverse().join('/')}</strong>
             </p>
           )}
           {c.valor_repasse_motorista != null && Number(c.valor_repasse_motorista) > 0 && (
