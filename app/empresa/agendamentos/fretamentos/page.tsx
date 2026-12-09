@@ -3792,6 +3792,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               observacoes: c.observacoes,
               descricao_servico: null,
               trajetos: (c.trajetos as any) || null,
+              paradas: c.paradas_atendimento,
               valor: Number(c.valor) || 0,
               excedentes: (c.excedentes?.aplicado?.itens || []).map(i => ({ descricao: i.descricao, total: i.total })),
               volta: voltaDaFicha && voltaDaFicha.id !== c.id ? {

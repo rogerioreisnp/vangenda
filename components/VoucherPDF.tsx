@@ -18,6 +18,7 @@
  * mais enxuto, sem "Sem CNPJ" ou linhas vazias.
  */
 import { Document, Page, View, Text, Image, StyleSheet } from '@react-pdf/renderer'
+import { normalizarParadas, enderecoDaParada, tituloParada } from '@/lib/paradas-atendimento'
 
 export type VoucherEmpresa = {
   nome: string
@@ -74,6 +75,11 @@ export type VoucherAtendimento = {
   observacoes?: string | null
   descricao_servico?: string | null // narrativa longa (ex: "Me pegar no hotel...")
   trajetos?: { origem?: string | null; destino?: string | null }[] | null
+  // Paradas intermediarias planejadas (Alexandre 2026-12-08): aparecem entre
+  // origem e destino. JSONB cru vindo de corridas_empresa.paradas_atendimento,
+  // normalizado via `normalizarParadas` — mantem o tipo unknown pra nao
+  // acoplar o PDF ao tipo canonico.
+  paradas?: unknown
   valor: number
   // Excedentes ja lancados (hora parada, hora extra, km excedente). O `valor`
   // JA os inclui; o voucher mostra o servico pela base contratada e lista os
@@ -186,6 +192,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
   const cidadeEmissao = empresa.cidade || ''
   const passageiros = atendimento.passageiros_nomes?.filter(Boolean) || []
   const trajetos = (atendimento.trajetos || []).filter(t => t?.origem || t?.destino)
+  const paradas = normalizarParadas(atendimento.paradas)
   const volta = atendimento.volta
   const valorVolta = volta?.valor ?? 0
   const reembolsos = (atendimento.reembolsos || []).filter(r => Number(r.valor) > 0)
@@ -248,6 +255,36 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
           </View>
         </View>
 
+        {/* Paradas intermediarias — origem → paradas → destino. Alexandre
+            2026-12-08 reportou que a nota de servico nao trazia as paradas. */}
+        {paradas.length > 0 && (
+          <View style={{ marginTop: 4, paddingVertical: 4, paddingHorizontal: 6, backgroundColor: '#FFF7E6', borderRadius: 2 }}>
+            <Text style={{ ...s.label, marginBottom: 2 }}>
+              Paradas pelo caminho ({paradas.length})
+            </Text>
+            {paradas.map((p, i) => {
+              const titulo = tituloParada(p, i)
+              const end = enderecoDaParada(p)
+              const temEnderecoNoTitulo = titulo === end
+              return (
+                <View key={i} style={{ marginTop: 2 }}>
+                  <Text style={s.valor}>
+                    {i + 1}. {titulo}{p.horario ? `  ·  ${p.horario}` : ''}
+                  </Text>
+                  {end && !temEnderecoNoTitulo && (
+                    <Text style={{ ...s.valor, fontSize: 8, color: CINZA_TXT, marginLeft: 10 }}>{end}</Text>
+                  )}
+                  {p.referencia && (
+                    <Text style={{ ...s.valor, fontSize: 8, color: CINZA_TXT, marginLeft: 10 }}>
+                      Ref: {p.referencia}
+                    </Text>
+                  )}
+                </View>
+              )
+            })}
+          </View>
+        )}
+
         {/* Servicos */}
         <View style={s.faixa}>
           <View style={s.linha}>
@@ -281,9 +318,12 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
           </View>
         )}
 
-        {/* Nota de servico NUNCA mostra observacoes — e a unica diferenca
-            de conteudo pro voucher, por pedido explicito do cliente. */}
-        {atendimento.observacoes && !ehNota && (
+        {/* Observacoes — mostrado no voucher E na nota de servico. Antes a
+            nota escondia (pedido 2026-09-10 pra evitar vazar anotacoes
+            internas); Alexandre 2026-12-09 pediu o oposto porque usa o campo
+            pra info de servico (receptivo, destino final). Quem nao quer que
+            apareca basta deixar o campo vazio no atendimento. */}
+        {atendimento.observacoes && (
           <View style={{ marginTop: 6 }}>
             <Text style={s.label}>Observações</Text>
             <Text style={s.valor}>{atendimento.observacoes}</Text>
