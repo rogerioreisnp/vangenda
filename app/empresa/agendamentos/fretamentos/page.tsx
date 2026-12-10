@@ -1455,9 +1455,12 @@ export default function AgendamentosPage() {
     // Em ambos os casos, o gestor precisa poder editar os dados da volta.
     const volta = voltaId ? corridas.find(x => x.id === voltaId) : null
     const temRetornoLinkPublico = !volta && !!c.retorno_data
-    // Diaria/city tour nunca tem volta cobrada a parte. Cinto de seguranca
-    // pros registros que ficaram com retorno preenchido por causa do bug do
-    // toggle (ver o onChange do "Tipo de serviço").
+    // Diaria/city tour nao tem volta cobrada a parte. Cinto de seguranca
+    // pros registros que ficaram com retorno preenchido (link publico) por
+    // causa do bug do toggle (ver o onChange do "Tipo de serviço"). So vale
+    // pra esse caso: se existe a LINHA da volta (par de verdade), o form tem
+    // que tratar como ida e volta, senao somem o repasse, o motorista, o
+    // valor e as observacoes da volta (Julimar 2026-12-10: diaria 6-7/11).
     const tipoSemVolta = ehServicoDispose(c.tipo_servico)
     // Endereco da VOLTA: o form usa os campos *_retorno_*, gravados na linha da
     // IDA. Par antigo (ou criado sem preencher a volta) so tem o endereco na
@@ -1496,7 +1499,7 @@ export default function AgendamentosPage() {
       destino: c.destino,
       data: c.data_hora.slice(0, 10),
       horario: c.data_hora.slice(11, 16),
-      ida_volta: !tipoSemVolta && (!!volta || temRetornoLinkPublico),
+      ida_volta: !!volta || (!tipoSemVolta && temRetornoLinkPublico),
       origem_volta: volta?.origem || c.retorno_origem || '',
       destino_volta: volta?.destino || c.retorno_destino || '',
       data_retorno: volta?.data_hora.slice(0, 10) || c.retorno_data || '',
@@ -5542,7 +5545,10 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   // valor/endereco/observacao da volta e, pior, salvar criava
                   // uma segunda corrida fantasma. Desliga junto com o tipo
                   // (Julimar, 2026-08-05).
-                  if (ehServicoDispose(tipo)) {
+                  // Editando um PAR que ja existe (voltaIdEditando), a volta e
+                  // uma linha real: zerar aqui apagava o repasse/observacoes/KM
+                  // dela no salvar (a volta ficava com o repasse da ida).
+                  if (ehServicoDispose(tipo) && !voltaIdEditando) {
                     return {
                       ...f, tipo_servico: tipo,
                       ida_volta: false,

@@ -18,6 +18,9 @@ type CorridaFin = {
   valor: number
   status: string
   cliente_nome: string
+  // Cliente cadastrado (quem paga). `cliente_nome` guarda o solicitante, entao
+  // o filtro por cliente precisa olhar tambem o nome do cadastro.
+  cliente_id: string | null
   motorista_id: string | null
   valor_recebido: number | null
   status_pagamento: string | null
@@ -204,6 +207,7 @@ export default function FinanceiroPage() {
   const [aba, setAba]               = useState<Aba>(abaInicial)
   const [corridas, setCorridas]     = useState<CorridaFin[]>([])
   const [corridasRecebidasPeriodo, setCorridasRecebidasPeriodo] = useState<CorridaFin[]>([])
+  const [nomeClientePorId, setNomeClientePorId] = useState<Record<string, string>>({})
   const [corridasAReceberTotal, setCorridasAReceberTotal] = useState<CorridaFin[]>([])
   // Atendimentos que podem ser vinculados a uma despesa: o periodo + 7 dias
   // de cada lado. Julimar 2026-11-01: abasteceu dia 1 as 00:30 pra servicos
@@ -295,7 +299,7 @@ export default function FinanceiroPage() {
     // decisão de 2026-07-16 (Smart Car style).
 
     const { inicio, fim } = intervalo()
-    const selectCorrida = 'id, origem, destino, data_hora, valor, status, cliente_nome, motorista_id, valor_recebido, status_pagamento, data_pagamento, data_prevista_pagamento, numero_reserva, valor_repasse_motorista, motoristas_empresa(nome, veiculo, placa)'
+    const selectCorrida = 'id, origem, destino, data_hora, valor, status, cliente_nome, cliente_id, motorista_id, valor_recebido, status_pagamento, data_pagamento, data_prevista_pagamento, numero_reserva, valor_repasse_motorista, motoristas_empresa(nome, veiculo, placa)'
 
     const vinculoInicio = format(subDays(new Date(`${inicio}T12:00:00`), 7), 'yyyy-MM-dd')
     const vinculoFim    = format(addDays(new Date(`${fim}T12:00:00`), 7), 'yyyy-MM-dd')
@@ -347,6 +351,19 @@ export default function FinanceiroPage() {
         .lte('data_hora', `${vinculoFim}T23:59:59`)
         .order('data_hora', { ascending: false }),
     ])
+
+    // Nomes dos clientes cadastrados, so pra o filtro "Buscar por cliente".
+    // Consulta separada (nao embed) pra uma falha aqui nunca derrubar a carga.
+    const { data: clientesCad } = await supabase
+      .from('clientes_empresa')
+      .select('id, tipo, nome, nome_fantasia, razao_social')
+      .eq('empresa_id', eid)
+    const nomes: Record<string, string> = {}
+    ;((clientesCad as any[]) ?? []).forEach(cl => {
+      const n = cl.tipo === 'pj' ? (cl.nome_fantasia || cl.razao_social) : cl.nome
+      if (n) nomes[cl.id] = n
+    })
+    setNomeClientePorId(nomes)
 
     setCorridas((corr as any) ?? [])
     setCorridasVinculo((vinculo as any) ?? [])
@@ -477,19 +494,26 @@ export default function FinanceiroPage() {
 
   /* ── Listas filtradas (so pras ABAS de listagem; resumo usa os totais
         cheios do periodo acima). Filtro vazio ('') = sem restricao. ── */
-  const passaFiltroRec = (motoristaId: string | null, clienteNome: string | null) => {
+  // Busca por cliente casa com o solicitante (cliente_nome) OU com o cliente
+  // cadastrado (ex: "Concierge car"). Julimar 2026-12-10: digitava o nome da
+  // empresa e nada aparecia, porque cliente_nome tinha o solicitante.
+  const passaFiltroRec = (motoristaId: string | null, clienteNome: string | null, clienteId?: string | null) => {
     if (filtroRecMotorista && motoristaId !== filtroRecMotorista) return false
-    if (filtroRecCliente && !(clienteNome || '').toLowerCase().includes(filtroRecCliente.toLowerCase())) return false
+    if (filtroRecCliente) {
+      const busca = filtroRecCliente.toLowerCase()
+      const alvo = `${clienteNome || ''} ${clienteId ? (nomeClientePorId[clienteId] || '') : ''}`.toLowerCase()
+      if (!alvo.includes(busca)) return false
+    }
     return true
   }
-  const corridasRecebidasFiltradas = corridasRecebidasPeriodo.filter(c => passaFiltroRec(c.motorista_id, c.cliente_nome))
+  const corridasRecebidasFiltradas = corridasRecebidasPeriodo.filter(c => passaFiltroRec(c.motorista_id, c.cliente_nome, c.cliente_id))
   // "A receber" na ordem em que cada um deve ser pago: a previsao de
   // recebimento (faturado) ou, sem previsao, a data do proprio atendimento
   // (Pix/dinheiro vence no dia do servico). Vencidas ficam no topo. Pedido
   // Julimar 2026-11-08 — antes seguia a data do servico.
   const vencimentoDe = (c: CorridaFin) => c.data_prevista_pagamento || c.data_hora.slice(0, 10)
   const corridasAReceberFiltradas  = corridasAReceber
-    .filter(c => passaFiltroRec(c.motorista_id, c.cliente_nome))
+    .filter(c => passaFiltroRec(c.motorista_id, c.cliente_nome, c.cliente_id))
     .sort((a, b) => vencimentoDe(a).localeCompare(vencimentoDe(b)) || a.data_hora.localeCompare(b.data_hora))
   const receitasManuaisFiltradas   = receitasManuais.filter(r => passaFiltroRec(r.motorista_id, r.descricao))
   const totalRecCorridasFiltrado = corridasRecebidasFiltradas.reduce((s, c) => s + Number(c.valor), 0)
