@@ -48,6 +48,10 @@ type Corrida = {
   cliente_id: string | null
   cliente_nome: string
   passageiro1_nome: string | null
+  motorista_id: string | null
+  // Join com motoristas_empresa: nome do motorista que executou. Julimar
+  // 2026-12-10: cliente final gosta de saber quem atendeu em cada data.
+  motoristas_empresa?: { nome: string | null } | null
   valor: number
   status: string
   // Excedentes aplicados (hora extra, km excedente, hora parada). JSONB
@@ -123,7 +127,7 @@ export default function RelatoriosPage() {
   async function carregarCorridas() {
     if (!empresaId) return
     let q = supabase.from('corridas_empresa')
-      .select('id, numero_reserva, origem, destino, data_hora, cliente_id, cliente_nome, passageiro1_nome, valor, status, excedentes')
+      .select('id, numero_reserva, origem, destino, data_hora, cliente_id, cliente_nome, passageiro1_nome, motorista_id, motoristas_empresa(nome), valor, status, excedentes')
       .eq('empresa_id', empresaId)
       .neq('status', 'cancelada')
       .gte('data_hora', `${dataInicio}T00:00:00`)
@@ -132,7 +136,12 @@ export default function RelatoriosPage() {
       .limit(500)
     if (clienteId) q = q.eq('cliente_id', clienteId)
     const { data: cds } = await q
-    const listaCorridas = (cds as Corrida[]) ?? []
+    // Supabase tipa o join como array mesmo em FK to-one — normalizamos pra
+    // objeto unico aqui pro resto da tela usar `c.motoristas_empresa?.nome`.
+    const listaCorridas: Corrida[] = ((cds || []) as any[]).map((c: any) => ({
+      ...c,
+      motoristas_empresa: Array.isArray(c.motoristas_empresa) ? c.motoristas_empresa[0] : c.motoristas_empresa,
+    }))
     setCorridas(listaCorridas)
     setSelecionados(Object.fromEntries(listaCorridas.map(c => [c.id, true])))
 
@@ -178,6 +187,7 @@ export default function RelatoriosPage() {
     origem: c.origem,
     destino: c.destino,
     passageiro: c.passageiro1_nome || null,
+    motorista: c.motoristas_empresa?.nome || null,
     valor: Number(c.valor) || 0,
     excedentes: (c.excedentes?.aplicado?.itens || []).map(i => ({ descricao: i.descricao, total: Number(i.total) || 0 })),
   }))
