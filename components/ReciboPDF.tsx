@@ -162,8 +162,13 @@ export function ReciboPDF({ empresa, cliente, atendimento, reembolsos = [] }: Re
         <View style={s.bloco2col}>
           <View style={s.coluna}>
             <Text style={s.label}>Serviço</Text>
-            <Text style={s.valor}>{atendimento.origem} → {atendimento.destino}</Text>
-            <Text style={s.valor}>Data: {dataServico}</Text>
+            <Text style={{ ...s.valor, marginTop: 2 }}>
+              <Text style={s.label}>Origem: </Text>{atendimento.origem}
+            </Text>
+            <Text style={{ ...s.valor, marginTop: 2 }}>
+              <Text style={s.label}>Destino: </Text>{atendimento.destino}
+            </Text>
+            <Text style={{ ...s.valor, marginTop: 2 }}>Data: {dataServico}</Text>
           </View>
           <View style={s.coluna}>
             <Text style={s.label}>Forma de pagamento</Text>
