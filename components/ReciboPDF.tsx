@@ -9,6 +9,7 @@
  */
 import { Document, Page, View, Text, Image, StyleSheet } from '@react-pdf/renderer'
 import { valorPorExtenso } from '@/lib/valor-por-extenso'
+import { rotuloTipoServico } from '@/lib/tipo-servico'
 import type { VoucherEmpresa, VoucherCliente } from './VoucherPDF'
 
 export type ReciboAtendimento = {
@@ -107,6 +108,7 @@ export function ReciboPDF({ empresa, cliente, atendimento, reembolsos = [] }: Re
     ? fmtData(atendimento.data_pagamento)
     : new Date().toLocaleDateString('pt-BR')
   const dataServico = fmtData(atendimento.data_hora)
+  const tipoServico = rotuloTipoServico(atendimento.tipo_servico)
   const endEmpresa = [empresa.endereco_rua, empresa.endereco_numero].filter(Boolean).join(', ')
   const cidUF = [empresa.cidade, empresa.estado].filter(Boolean).join('/')
 
@@ -162,6 +164,11 @@ export function ReciboPDF({ empresa, cliente, atendimento, reembolsos = [] }: Re
         <View style={s.bloco2col}>
           <View style={s.coluna}>
             <Text style={s.label}>Serviço</Text>
+            {tipoServico !== '' && (
+              <Text style={{ ...s.valor, marginTop: 2 }}>
+                <Text style={s.label}>Tipo: </Text>{tipoServico}
+              </Text>
+            )}
             <Text style={{ ...s.valor, marginTop: 2 }}>
               <Text style={s.label}>Origem: </Text>{atendimento.origem}
             </Text>

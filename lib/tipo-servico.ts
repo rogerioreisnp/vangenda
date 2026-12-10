@@ -21,3 +21,21 @@ export function ehServicoDispose(tipo: string | null | undefined): boolean {
 export function aceitaParadasPlanejadas(tipo: string | null | undefined): boolean {
   return tipo === 'transfer' || tipo === 'disposicao'
 }
+
+const ROTULOS_TIPO_SERVICO: Record<string, string> = {
+  transfer: 'Transfer',
+  diaria: 'Diária',
+  city_tour: 'City tour',
+  disposicao: 'Disposição',
+  turismo: 'Turismo',
+  fretamento: 'Fretamento',
+  excursao: 'Excursão',
+  carro_fechado: 'Carro fechado',
+  rota_fixa: 'Rota fixa',
+}
+
+// Nome do tipo pra documentos (recibo etc). Tipo desconhecido ou vazio devolve
+// '' pra quem chama simplesmente omitir a linha, em vez de chutar "Transfer".
+export function rotuloTipoServico(tipo: string | null | undefined): string {
+  return (tipo && ROTULOS_TIPO_SERVICO[tipo]) || ''
+}
