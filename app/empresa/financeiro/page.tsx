@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { format, startOfMonth, endOfMonth, subDays, addDays, startOfDay, endOfDay, addMonths, subMonths } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import Link from 'next/link'
+import type { LinhaRepasse } from '@/components/RelatorioRepasseMotoristaPDF'
 
 type Periodo = 'mes_atual' | 'ultimos_7' | 'ultimos_30' | 'personalizado'
 type Aba = 'resumo' | 'receitas' | 'despesas' | 'veiculo' | 'repasse'
@@ -2317,6 +2318,9 @@ function AbaRepasseMotoristas({
   const [corridas, setCorridas] = useState<CorridaRepasse[]>([])
   const [expandido, setExpandido] = useState<Record<string, boolean>>({})
   const [selecionadas, setSelecionadas] = useState<Record<string, boolean>>({})
+  // Relatorio por motorista — Antonio 2026-12-10 via Julimar. Download PDF ou
+  // Excel com os atendimentos de repasse do motorista no periodo filtrado.
+  const [gerandoRel, setGerandoRel] = useState<string | null>(null)  // "motoristaId:pdf" ou "motoristaId:excel"
   // Modal de baixa em lote — mesma UX da baixa individual, mas atualiza N
   // corridas de uma vez. Aberto tanto pelo botao "Marcar N como pagas"
   // quanto pelo atalho "Marcar TODAS deste motorista" (que so pre-marca
@@ -2412,6 +2416,74 @@ function AbaRepasseMotoristas({
   const fmtValor = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
   const fmtDataBR = (iso: string) => iso.split('-').reverse().join('/')
 
+  // Baixa PDF ou Excel com todos os atendimentos de repasse desse motorista
+  // no periodo. Carrega empresa + motorista on-demand pra nao pesar o render
+  // da aba quando o gestor so quer dar baixa (fluxo mais comum).
+  async function baixarRelatorioRepasse(motoristaId: string | null, nomeExibicao: string, formato: 'pdf' | 'excel') {
+    if (!motoristaId) { alert('Motorista sem cadastro — nao e possivel gerar o relatorio.'); return }
+    const key = `${motoristaId}:${formato}`
+    setGerandoRel(key)
+    try {
+      const [{ data: emp }, { data: mot }] = await Promise.all([
+        supabase.from('empresas')
+          .select('nome, cnpj, inscricao_estadual, logo_url, telefone, email_comercial, whatsapp_comercial, instagram, site, endereco_rua, endereco_numero, endereco_bairro, endereco_cep, cidade, estado')
+          .eq('id', empresaId).single(),
+        supabase.from('motoristas_empresa')
+          .select('nome, cpf, telefone, veiculo, placa')
+          .eq('id', motoristaId).single(),
+      ])
+      if (!emp) { alert('Empresa nao carregada.'); return }
+      const key2 = motoristaId || '__sem__'
+      const grupo = grupos[key2]
+      if (!grupo) { alert('Sem atendimentos pra esse motorista no periodo.'); return }
+      const linhasRel: LinhaRepasse[] = grupo.corridas.map(c => ({
+        numero: c.numero_reserva || `#${c.id.slice(-5).toUpperCase()}`,
+        data_hora: c.data_hora,
+        origem: c.origem,
+        destino: c.destino,
+        valor_repasse: Number(c.valor_repasse_motorista) || 0,
+        status: c.repasse_status === 'pago' ? 'pago' : 'a_pagar',
+        data_pagamento: c.repasse_data_pago,
+        forma_pagamento: c.repasse_forma_pagamento,
+      }))
+      const props = {
+        empresa: emp as any,
+        motorista: {
+          nome: (mot as any)?.nome || nomeExibicao,
+          documento: (mot as any)?.cpf || null,
+          telefone: (mot as any)?.telefone || null,
+          veiculo: (mot as any)?.veiculo || null,
+          placa: (mot as any)?.placa || null,
+        },
+        periodo: { inicio: intervaloInicio, fim: intervaloFim },
+        linhas: linhasRel,
+      }
+      if (formato === 'excel') {
+        // Dynamic import — exceljs e ~500 KB, so carrega quando o botao e usado
+        const { baixarRelatorioRepasseExcel } = await import('@/lib/gerar-relatorio-repasse-excel')
+        await baixarRelatorioRepasseExcel(props)
+      } else {
+        // Dynamic imports — @react-pdf/renderer e ~400 KB, so carrega quando precisa
+        const [{ pdf }, { RelatorioRepasseMotoristaPDF }, { compartilharOuBaixarPdf }] = await Promise.all([
+          import('@react-pdf/renderer'),
+          import('@/components/RelatorioRepasseMotoristaPDF'),
+          import('@/lib/baixar-pdf'),
+        ])
+        const blob = await pdf(<RelatorioRepasseMotoristaPDF {...props} />).toBlob()
+        const nomeMot = ((mot as any)?.nome || nomeExibicao).replace(/[^a-zA-Z0-9]/g, '_')
+        await compartilharOuBaixarPdf({
+          blob,
+          nomeArquivo: `repasse-${nomeMot}-${intervaloInicio}-a-${intervaloFim}.pdf`,
+          titulo: `Repasse — ${(mot as any)?.nome || nomeExibicao}`,
+        })
+      }
+    } catch (e: any) {
+      alert('Erro ao gerar relatorio: ' + (e?.message || e))
+    } finally {
+      setGerandoRel(null)
+    }
+  }
+
   if (loading) return <p className="text-center text-gray-400 text-sm py-10">Carregando repasses...</p>
 
   return (
@@ -2466,8 +2538,26 @@ function AbaRepasseMotoristas({
 
             {aberto && (
               <div className="px-4 pb-4 flex flex-col gap-2" style={{ borderTop: '1px solid #f5f5f5' }}>
+                {/* Relatorio de repasse — PDF e Excel do periodo pra esse
+                    motorista. Antonio 2026-12-10 via Julimar. */}
+                <div className="flex items-center gap-2 pt-3">
+                  <button type="button"
+                    onClick={() => baixarRelatorioRepasse(g.motoristaId, g.nome, 'pdf')}
+                    disabled={gerandoRel !== null || g.motoristaId == null}
+                    className="flex-1 text-[11px] font-semibold px-2.5 py-2 rounded-full disabled:opacity-40"
+                    style={{ background: '#E1F5EE', color: '#0F6E56' }}>
+                    {gerandoRel === `${g.motoristaId}:pdf` ? 'Gerando...' : '📄 Baixar PDF'}
+                  </button>
+                  <button type="button"
+                    onClick={() => baixarRelatorioRepasse(g.motoristaId, g.nome, 'excel')}
+                    disabled={gerandoRel !== null || g.motoristaId == null}
+                    className="flex-1 text-[11px] font-semibold px-2.5 py-2 rounded-full disabled:opacity-40"
+                    style={{ background: '#E1F5EE', color: '#0F6E56' }}>
+                    {gerandoRel === `${g.motoristaId}:excel` ? 'Gerando...' : '📊 Baixar Excel'}
+                  </button>
+                </div>
                 {pendentes.length > 0 && (
-                  <div className="flex items-center justify-between pt-3">
+                  <div className="flex items-center justify-between pt-1">
                     <label className="flex items-center gap-2 text-xs text-gray-600">
                       <input type="checkbox" checked={todasSelecionadas}
                         onChange={e => toggleTodasDoMotorista(g.motoristaId, e.target.checked)} />
