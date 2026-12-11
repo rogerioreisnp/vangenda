@@ -1339,7 +1339,6 @@ export default function AgendamentosPage() {
       (m, c: any) => (!m || c.data_hora < m) ? c.data_hora : m,
       null,
     )
-    setCorridasInicioCarregado(menorPassada ?? agoraISO)
 
     // Reembolsos ao motorista pendentes em todas as corridas da empresa.
     // Agrupa por corrida_id pra que a ficha mostre o total somado junto do
@@ -1393,7 +1392,14 @@ export default function AgendamentosPage() {
         raw: c,
       })))
     }
+    // Lista e marcador "carregado ate" mudam JUNTOS, no mesmo bloco sincrono.
+    // Antes o marcador era gravado antes do await dos reembolsos: o efeito de
+    // "buscar passado" rodava no meio, trazia o mes passado, e logo depois
+    // este setCorridas substituia a lista so pelas recentes — com o marcador
+    // ja dizendo que o passado estava carregado, ele nao voltava mais
+    // (Julimar 2026-12-10: fichas do mes passado sumiam apos editar).
     if (corrds) setCorridas(corrds as any)
+    setCorridasInicioCarregado(menorPassada ?? agoraISO)
 
     if (empresa?.tipo_operacao === 'rota_fixa' && mots) {
       const userIds = (mots as any[]).filter(m => m.user_id).map(m => m.user_id as string)
@@ -4187,6 +4193,13 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                         <button
                           onClick={async () => {
                             const alvo = eConcluida ? 'em_andamento' : 'pendente'
+                            // Fica colado no ✏️ Editar e mudava o status num
+                            // toque so (Julimar 2026-12-10: ficha concluida
+                            // virou "em andamento" no app do motorista e saiu
+                            // do "A receber" do financeiro).
+                            if (!confirm(eConcluida
+                              ? 'Voltar este atendimento para EM ANDAMENTO?\n\nEle deixa de contar como concluído: volta a aparecer como em andamento no app do motorista e sai do "A receber" do financeiro até ser finalizado de novo.'
+                              : 'Reativar este atendimento cancelado?')) return
                             await reativarCorrida(idsAcao, alvo)
                             setCorridaFicha(prev => prev ? { ...prev, status: alvo } : prev)
                           }}
@@ -4502,6 +4515,9 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                       <button
                         onClick={async () => {
                           const alvo = vConcluida ? 'em_andamento' : 'pendente'
+                          if (!confirm(vConcluida
+                            ? 'Voltar a VOLTA para EM ANDAMENTO?\n\nEla deixa de contar como concluída: volta a aparecer como em andamento no app do motorista e sai do "A receber" do financeiro até ser finalizada de novo.'
+                            : 'Reativar a volta cancelada?')) return
                           await reativarCorrida([voltaDaFicha.id], alvo)
                           setVoltaDaFicha(prev => prev ? { ...prev, status: alvo } : prev)
                         }}
