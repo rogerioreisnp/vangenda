@@ -138,11 +138,10 @@ const s = StyleSheet.create({
     fontSize: 10, color: '#111', marginTop: 16, marginBottom: 20,
     lineHeight: 1.5, textAlign: 'justify',
   },
-  assinaturaLinha: {
-    marginTop: 40, borderTop: `1pt solid #111` as any, width: '60%', alignSelf: 'center',
-    paddingTop: 4,
-  },
-  assinaturaTxt: { fontSize: 8, color: CINZA_TXT, textAlign: 'center' },
+  // Emitente (cidade/data + empresa + CNPJ) a esquerda e sem linha de
+  // assinatura — mesmo layout do recibo individual (Alexandre 2026-12-12).
+  emitente: { marginTop: 8 },
+  emitenteNome: { fontFamily: 'Helvetica-Bold', fontSize: 9, marginTop: 10 },
 })
 
 function formaPagamentoLabel(f?: string | null): string {
@@ -331,13 +330,12 @@ export function ReciboConsolidadoPDF({ empresa, cliente, periodo, linhas, reembo
               {' '}dando plena e geral quitação pelos serviços prestados.
             </Text>
 
-            <Text style={{ ...s.valor, textAlign: 'center', marginTop: 8 }}>
-              {empresa.cidade || ''}{empresa.cidade ? ', ' : ''}{dataPgto}
-            </Text>
-
-            <View style={s.assinaturaLinha}>
-              <Text style={s.assinaturaTxt}>{empresa.nome}</Text>
-              {empresa.cnpj && <Text style={s.assinaturaTxt}>CNPJ: {empresa.cnpj}</Text>}
+            <View style={s.emitente}>
+              <Text style={s.valor}>
+                {empresa.cidade || ''}{empresa.cidade ? ', ' : ''}{dataPgto}
+              </Text>
+              <Text style={s.emitenteNome}>{empresa.nome}</Text>
+              {empresa.cnpj && <Text style={s.valor}>CNPJ: {empresa.cnpj}</Text>}
             </View>
           </>
         )}

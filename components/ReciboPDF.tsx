@@ -80,11 +80,11 @@ const s = StyleSheet.create({
     fontSize: 10, color: '#111', marginTop: 16, marginBottom: 20,
     lineHeight: 1.5, textAlign: 'justify',
   },
-  assinaturaLinha: {
-    marginTop: 40, borderTop: `1pt solid #111` as any, width: '60%', alignSelf: 'center',
-    paddingTop: 4,
-  },
-  assinaturaTxt: { fontSize: 8, color: CINZA_TXT, textAlign: 'center' },
+  // Emitente (cidade/data + empresa + CNPJ) a esquerda e sem linha de
+  // assinatura. Centralizado com linha dava a impressao de que o recibo
+  // precisava ser assinado (Alexandre 2026-12-12).
+  emitente: { marginTop: 8 },
+  emitenteNome: { fontFamily: 'Helvetica-Bold', fontSize: 9, marginTop: 10 },
   rodape: {
     marginTop: 20, paddingTop: 10,
     borderTop: `1pt solid ${CINZA_BORDA}` as any,
@@ -213,13 +213,12 @@ export function ReciboPDF({ empresa, cliente, atendimento, reembolsos = [] }: Re
           dando plena e geral quitação para o serviço descrito acima.
         </Text>
 
-        <Text style={{ ...s.valor, textAlign: 'center', marginTop: 8 }}>
-          {empresa.cidade || ''}{empresa.cidade ? ', ' : ''}{dataEmissao}
-        </Text>
-
-        <View style={s.assinaturaLinha}>
-          <Text style={s.assinaturaTxt}>{empresa.nome}</Text>
-          {empresa.cnpj && <Text style={s.assinaturaTxt}>CNPJ: {empresa.cnpj}</Text>}
+        <View style={s.emitente}>
+          <Text style={s.valor}>
+            {empresa.cidade || ''}{empresa.cidade ? ', ' : ''}{dataEmissao}
+          </Text>
+          <Text style={s.emitenteNome}>{empresa.nome}</Text>
+          {empresa.cnpj && <Text style={s.valor}>CNPJ: {empresa.cnpj}</Text>}
         </View>
 
         <View style={s.rodape}>
