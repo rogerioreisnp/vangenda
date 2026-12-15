@@ -313,7 +313,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
           <View style={{ marginTop: 4 }}>
             <Text style={s.label}>Próximas rotas:</Text>
             {trajetos.map((t, i) => (
-              <Text key={i} style={s.valor}>• {t.origem || '...'} → {t.destino || '...'}</Text>
+              <Text key={i} style={s.valor}>• {t.origem || '...'} — {t.destino || '...'}</Text>
             ))}
           </View>
         )}

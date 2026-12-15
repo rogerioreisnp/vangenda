@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase'
 import { format, startOfMonth, endOfMonth, subDays, addDays, startOfDay, endOfDay, addMonths, subMonths } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import Link from 'next/link'
-import type { LinhaRepasse } from '@/components/RelatorioRepasseMotoristaPDF'
+import type { LinhaRepasse, LinhaReembolsoMotorista } from '@/components/RelatorioRepasseMotoristaPDF'
 
 type Periodo = 'mes_atual' | 'ultimos_7' | 'ultimos_30' | 'personalizado'
 type Aba = 'resumo' | 'receitas' | 'despesas' | 'veiculo' | 'repasse'
@@ -2330,6 +2330,19 @@ type CorridaRepasse = {
   numero_reserva: string | null
 }
 
+// Despesa reembolsavel que o MOTORISTA pagou do bolso: a empresa devolve junto
+// do repasse. Antes so a ficha somava; a aba e o relatorio ignoravam e a baixa
+// em lote deixava o reembolso pendente pra sempre (Antonio 2026-12-15).
+type ReembolsoRepasse = {
+  id: string
+  corrida_id: string
+  data: string
+  categoria: string | null
+  descricao: string | null
+  valor: number
+  motorista_reembolsado_em: string | null
+}
+
 function AbaRepasseMotoristas({
   empresaId, motoristasList, intervaloInicio, intervaloFim,
 }: {
@@ -2340,6 +2353,7 @@ function AbaRepasseMotoristas({
 }) {
   const [loading, setLoading] = useState(true)
   const [corridas, setCorridas] = useState<CorridaRepasse[]>([])
+  const [reembolsos, setReembolsos] = useState<ReembolsoRepasse[]>([])
   const [expandido, setExpandido] = useState<Record<string, boolean>>({})
   const [selecionadas, setSelecionadas] = useState<Record<string, boolean>>({})
   // Relatorio por motorista — Antonio 2026-12-10 via Julimar. Download PDF ou
@@ -2373,9 +2387,46 @@ function AbaRepasseMotoristas({
       .lte('data_hora', `${intervaloFim}T23:59:59`)
       .order('data_hora', { ascending: false })
     if (error) console.error('[repasse]', error.message)
-    setCorridas((data || []) as CorridaRepasse[])
+    const lista = (data || []) as CorridaRepasse[]
+
+    // Em blocos de 100 ids pra nao estourar o tamanho da URL da consulta.
+    const ids = lista.map(c => c.id)
+    const blocos: string[][] = []
+    for (let i = 0; i < ids.length; i += 100) blocos.push(ids.slice(i, i + 100))
+    const respostas = await Promise.all(blocos.map(b => supabase
+      .from('despesas_empresa')
+      .select('id, corrida_id, data, categoria, descricao, valor, motorista_reembolsado_em')
+      .eq('empresa_id', empresaId)
+      .eq('reembolsavel', true)
+      .eq('pago_por', 'motorista')
+      .in('corrida_id', b)
+      .order('data', { ascending: true })))
+    const erroReemb = respostas.find(r => r.error)?.error
+    if (erroReemb) {
+      // Sem aviso o gestor pagaria a menos achando que o total esta completo.
+      console.error('[repasse] reembolsos:', erroReemb.message)
+      alert('Não foi possível carregar os reembolsos dos motoristas. Os totais abaixo estão sem eles — recarregue a página.')
+    }
+    setCorridas(lista)
+    setReembolsos(respostas.reduce((acc, r) => acc.concat((r.data || []) as ReembolsoRepasse[]), [] as ReembolsoRepasse[]))
     setLoading(false)
   }
+
+  const reembolsosPorCorrida: Record<string, ReembolsoRepasse[]> = {}
+  reembolsos.forEach(r => {
+    if (!reembolsosPorCorrida[r.corrida_id]) reembolsosPorCorrida[r.corrida_id] = []
+    reembolsosPorCorrida[r.corrida_id].push(r)
+  })
+  const somaReembolsos = (corridaId: string, pago: boolean) =>
+    (reembolsosPorCorrida[corridaId] || [])
+      .filter(r => !!r.motorista_reembolsado_em === pago)
+      .reduce((s, r) => s + (Number(r.valor) || 0), 0)
+  // Repasse e reembolso tem baixa separada: um atendimento com o repasse ja
+  // pago ainda pode ter reembolso a devolver (e vice-versa).
+  const valorPendente = (c: CorridaRepasse) =>
+    (c.repasse_status !== 'pago' ? Number(c.valor_repasse_motorista) || 0 : 0) + somaReembolsos(c.id, false)
+  const valorPago = (c: CorridaRepasse) =>
+    (c.repasse_status === 'pago' ? Number(c.valor_repasse_motorista) || 0 : 0) + somaReembolsos(c.id, true)
 
   const nomePorMotorista: Record<string, string> = {}
   motoristasList.forEach(m => { nomePorMotorista[m.id] = m.nome })
@@ -2387,9 +2438,8 @@ function AbaRepasseMotoristas({
     const key = c.motorista_id || '__sem__'
     if (!acc[key]) acc[key] = { motoristaId: c.motorista_id, nome: nomePorMotorista[c.motorista_id || ''] || '⚠️ Sem motorista', corridas: [], totalAPagar: 0, totalPago: 0 }
     acc[key].corridas.push(c)
-    const v = Number(c.valor_repasse_motorista) || 0
-    if (c.repasse_status === 'pago') acc[key].totalPago += v
-    else acc[key].totalAPagar += v
+    acc[key].totalPago += valorPago(c)
+    acc[key].totalAPagar += valorPendente(c)
     return acc
   }, {} as Record<string, { motoristaId: string | null; nome: string; corridas: CorridaRepasse[]; totalAPagar: number; totalPago: number }>)
 
@@ -2398,13 +2448,13 @@ function AbaRepasseMotoristas({
   const totalGeralPago = listaGrupos.reduce((s, g) => s + g.totalPago, 0)
 
   const idsSelecionados = Object.entries(selecionadas).filter(([, v]) => v).map(([id]) => id)
-  const valorSelecionado = corridas
-    .filter(c => selecionadas[c.id])
-    .reduce((s, c) => s + (Number(c.valor_repasse_motorista) || 0), 0)
+  const corridasSelecionadas = corridas.filter(c => selecionadas[c.id])
+  const valorSelecionado = corridasSelecionadas.reduce((s, c) => s + valorPendente(c), 0)
+  const reembolsosSelecionados = corridasSelecionadas.reduce((s, c) => s + somaReembolsos(c.id, false), 0)
 
   function toggleTodasDoMotorista(motoristaId: string | null, marcar: boolean) {
     const key = motoristaId || '__sem__'
-    const idsPendentes = grupos[key]?.corridas.filter(c => c.repasse_status !== 'pago').map(c => c.id) || []
+    const idsPendentes = grupos[key]?.corridas.filter(c => valorPendente(c) > 0).map(c => c.id) || []
     setSelecionadas(prev => {
       const n = { ...prev }
       idsPendentes.forEach(id => { if (marcar) n[id] = true; else delete n[id] })
@@ -2428,10 +2478,27 @@ function AbaRepasseMotoristas({
       repasse_data_pago: loteData || null,
       repasse_forma_pagamento: loteForma,
     }
-    const { error } = await supabase.from('corridas_empresa').update(patch).in('id', idsSelecionados)
+    // So as que ainda devem o repasse: quem ja estava pago e entrou aqui pelo
+    // reembolso pendente mantem a data e a forma originais.
+    const idsRepasse = corridasSelecionadas.filter(c => c.repasse_status !== 'pago').map(c => c.id)
+    if (idsRepasse.length > 0) {
+      const { error } = await supabase.from('corridas_empresa').update(patch).in('id', idsRepasse)
+      if (error) { setLoteSalvando(false); alert('Erro ao marcar em lote: ' + error.message); return }
+      setCorridas(prev => prev.map(c => idsRepasse.includes(c.id) ? { ...c, ...patch } : c))
+    }
+    // Reembolsos pendentes desses atendimentos saem junto — mesma regra da
+    // baixa pela ficha (confirmarBaixaRepasse).
+    const idsReemb = reembolsos
+      .filter(r => !r.motorista_reembolsado_em && idsSelecionados.includes(r.corrida_id))
+      .map(r => r.id)
+    if (idsReemb.length > 0) {
+      const quando = new Date(`${loteData}T12:00:00`).toISOString()
+      const { error: erroReemb } = await supabase.from('despesas_empresa')
+        .update({ motorista_reembolsado_em: quando }).in('id', idsReemb)
+      if (erroReemb) alert('Os repasses foram marcados, mas deu erro ao marcar os reembolsos do motorista como pagos: ' + erroReemb.message)
+      else setReembolsos(prev => prev.map(r => idsReemb.includes(r.id) ? { ...r, motorista_reembolsado_em: quando } : r))
+    }
     setLoteSalvando(false)
-    if (error) { alert('Erro ao marcar em lote: ' + error.message); return }
-    setCorridas(prev => prev.map(c => idsSelecionados.includes(c.id) ? { ...c, ...patch } : c))
     setSelecionadas({})
     setModalLoteAberto(false)
   }
@@ -2470,6 +2537,16 @@ function AbaRepasseMotoristas({
         data_pagamento: c.repasse_data_pago,
         forma_pagamento: c.repasse_forma_pagamento,
       }))
+      const reembolsosRel: LinhaReembolsoMotorista[] = grupo.corridas.reduce((acc, c) =>
+        acc.concat((reembolsosPorCorrida[c.id] || []).map(r => ({
+          data: r.data,
+          descricao: r.descricao || '(sem descrição)',
+          categoria: r.categoria,
+          atendimento_numero: c.numero_reserva || `#${c.id.slice(-5).toUpperCase()}`,
+          valor: Number(r.valor) || 0,
+          status: r.motorista_reembolsado_em ? 'pago' as const : 'a_pagar' as const,
+          data_pagamento: r.motorista_reembolsado_em,
+        }))), [] as LinhaReembolsoMotorista[])
       const props = {
         empresa: emp as any,
         motorista: {
@@ -2481,6 +2558,7 @@ function AbaRepasseMotoristas({
         },
         periodo: { inicio: intervaloInicio, fim: intervaloFim },
         linhas: linhasRel,
+        reembolsos: reembolsosRel,
       }
       if (formato === 'excel') {
         // Dynamic import — exceljs e ~500 KB, so carrega quando o botao e usado
@@ -2535,7 +2613,7 @@ function AbaRepasseMotoristas({
       ) : listaGrupos.map(g => {
         const key = g.motoristaId || '__sem__'
         const aberto = expandido[key] || false
-        const pendentes = g.corridas.filter(c => c.repasse_status !== 'pago')
+        const pendentes = g.corridas.filter(c => valorPendente(c) > 0)
         const todasSelecionadas = pendentes.length > 0 && pendentes.every(c => selecionadas[c.id])
         return (
           <div key={key} className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
@@ -2603,7 +2681,7 @@ function AbaRepasseMotoristas({
                   return (
                     <div key={c.id} className="flex items-start gap-2 py-2 border-t border-gray-50">
                       <input type="checkbox" className="mt-1"
-                        disabled={pago}
+                        disabled={valorPendente(c) <= 0}
                         checked={!!selecionadas[c.id]}
                         onChange={e => setSelecionadas(prev => ({ ...prev, [c.id]: e.target.checked }))} />
                       <div className="flex-1 min-w-0">
@@ -2620,6 +2698,14 @@ function AbaRepasseMotoristas({
                             </span>
                           )}
                         </p>
+                        {(reembolsosPorCorrida[c.id] || []).map(r => (
+                          <p key={r.id} className="text-[11px]" style={{ color: '#854F0B' }}>
+                            💰 Reembolso: {r.descricao || r.categoria || 'despesa'} · + {fmtValor(Number(r.valor) || 0)}
+                            {r.motorista_reembolsado_em
+                              ? <span style={{ color: '#0F6E56' }}> · ✓ pago em {fmtDataBR(r.motorista_reembolsado_em.slice(0, 10))}</span>
+                              : ' · a pagar'}
+                          </p>
+                        ))}
                       </div>
                       <p className="text-xs font-bold shrink-0"
                         style={{ color: pago ? '#0F6E56' : '#1D4ED8' }}>
@@ -2670,6 +2756,11 @@ function AbaRepasseMotoristas({
             <div className="rounded-xl p-3" style={{ background: '#F5F6F8' }}>
               <p className="text-xs text-gray-500">Total a marcar como pago</p>
               <p className="text-lg font-bold" style={{ color: '#0F6E56' }}>{fmtValor(valorSelecionado)}</p>
+              {reembolsosSelecionados > 0 && (
+                <p className="text-[11px] mt-0.5" style={{ color: '#854F0B' }}>
+                  Repasse {fmtValor(valorSelecionado - reembolsosSelecionados)} + reembolso {fmtValor(reembolsosSelecionados)}
+                </p>
+              )}
             </div>
             <Campo label="Data do pagamento">
               <input type="date" value={loteData}

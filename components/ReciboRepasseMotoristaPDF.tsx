@@ -163,7 +163,7 @@ export function ReciboRepasseMotoristaPDF({ empresa, motorista, atendimento, val
         </View>
         <View style={s.linha}>
           <Text style={s.label}>Trecho</Text>
-          <Text style={s.valor}>{atendimento.origem} → {atendimento.destino}</Text>
+          <Text style={s.valor}>{atendimento.origem} — {atendimento.destino}</Text>
         </View>
 
         {/* Composicao do valor pago — so aparece quando ha excedente ou

@@ -11,7 +11,7 @@ const FORMA_LABEL: Record<string, string> = {
 }
 
 export async function baixarRelatorioRepasseExcel(props: RelatorioRepasseMotoristaProps) {
-  const { empresa, motorista, periodo, linhas } = props
+  const { empresa, motorista, periodo, linhas, reembolsos = [] } = props
   const wb = new ExcelJS.Workbook()
   wb.creator = empresa.nome
   wb.created = new Date()
@@ -87,6 +87,49 @@ export async function baixarRelatorioRepasseExcel(props: RelatorioRepasseMotoris
       c.border = { bottom: { style: 'hair', color: { argb: 'FFD9DCE3' } } }
     })
   })
+
+  // Reembolsos ao motorista (despesa que ele pagou do bolso) — Antonio
+  // 2026-12-15. Somam no total, junto do repasse.
+  if (reembolsos.length > 0) {
+    const subRep = ws.addRow(['', '', '', '', 'Subtotal repasses', totalPago + totalAPagar])
+    subRep.font = { bold: true }
+    subRep.getCell(5).alignment = { horizontal: 'right' }
+    subRep.getCell(6).numFmt = 'R$ #,##0.00'
+
+    ws.addRow([])
+    const tituloReemb = ws.addRow(['Reembolsos ao motorista'])
+    tituloReemb.font = { bold: true, size: 11, color: { argb: 'FF854F0B' } }
+    const headReemb = ws.addRow(['Atend.', 'Data', 'Categoria', 'Descrição', 'Status', 'Valor (R$)'])
+    headReemb.eachCell(c => {
+      c.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF854F0B' } }
+    })
+    let totalReemb = 0
+    reembolsos.forEach(r => {
+      const pago = r.status === 'pago'
+      const v = Number(r.valor || 0)
+      totalReemb += v
+      if (pago) totalPago += v; else totalAPagar += v
+      const row = ws.addRow([
+        r.atendimento_numero || '—',
+        fmtData(r.data),
+        r.categoria || '',
+        r.descricao,
+        pago ? `✓ Pago${r.data_pagamento ? ` em ${fmtData(r.data_pagamento)}` : ''}` : 'A pagar',
+        v,
+      ])
+      row.getCell(6).numFmt = 'R$ #,##0.00'
+      row.getCell(5).font = { color: { argb: pago ? 'FF0F6E56' : 'FF1D4ED8' } }
+      row.eachCell(c => {
+        c.border = { bottom: { style: 'hair', color: { argb: 'FFD9DCE3' } } }
+      })
+    })
+    const subReemb = ws.addRow(['', '', '', '', 'Subtotal reembolsos', totalReemb])
+    subReemb.font = { bold: true }
+    subReemb.getCell(5).alignment = { horizontal: 'right' }
+    subReemb.getCell(6).numFmt = 'R$ #,##0.00'
+    ws.addRow([])
+  }
 
   // Subtotais pago / a pagar (so quando tem os dois)
   if (totalPago > 0 && totalAPagar > 0) {

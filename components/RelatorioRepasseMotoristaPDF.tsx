@@ -22,6 +22,19 @@ export type LinhaRepasse = {
   forma_pagamento?: string | null
 }
 
+// Despesa que o MOTORISTA pagou do bolso (pago_por = 'motorista') e a empresa
+// devolve junto do repasse. Tem status proprio: pode estar pendente mesmo com o
+// repasse do atendimento ja pago. Antonio 2026-12-15.
+export type LinhaReembolsoMotorista = {
+  data: string                      // yyyy-mm-dd
+  descricao: string
+  categoria?: string | null
+  atendimento_numero?: string | null
+  valor: number
+  status: 'pago' | 'a_pagar'
+  data_pagamento?: string | null
+}
+
 export type RelatorioRepasseMotoristaProps = {
   empresa: VoucherEmpresa
   motorista: {
@@ -33,6 +46,7 @@ export type RelatorioRepasseMotoristaProps = {
   }
   periodo: { inicio: string; fim: string }
   linhas: LinhaRepasse[]
+  reembolsos?: LinhaReembolsoMotorista[]
 }
 
 const fmtBRL = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -40,6 +54,7 @@ const fmtData = (iso: string) => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/$
 
 const AZUL = '#0F6E56'
 const AZUL_ESCURO = '#1D4ED8'
+const MARROM = '#854F0B'            // mesma cor da tabela de reembolsos do relatorio do cliente
 const CINZA_BG = '#F5F6F8'
 const CINZA_BORDA = '#D9DCE3'
 const CINZA_TXT = '#6B7280'
@@ -87,9 +102,10 @@ const s = StyleSheet.create({
   tdSub: { fontSize: 7, color: CINZA_TXT, marginTop: 1 },
   colNumero:   { width: 40 },
   colData:     { width: 55 },
-  colTrecho:   { flex: 1 },
+  colTrecho:   { flex: 1, paddingRight: 6 },
   colStatus:   { width: 90 },
   colValor:    { width: 60, textAlign: 'right' },
+  colAtend:    { width: 65 },
 
   resumoRow: {
     flexDirection: 'row', justifyContent: 'space-between',
@@ -110,10 +126,13 @@ const s = StyleSheet.create({
   rodapeLinha: { fontSize: 7, color: CINZA_TXT },
 })
 
-export function RelatorioRepasseMotoristaPDF({ empresa, motorista, periodo, linhas }: RelatorioRepasseMotoristaProps) {
+export function RelatorioRepasseMotoristaPDF({ empresa, motorista, periodo, linhas, reembolsos = [] }: RelatorioRepasseMotoristaProps) {
+  const totalRepasses = linhas.reduce((s, l) => s + Number(l.valor_repasse || 0), 0)
+  const totalReembolsos = reembolsos.reduce((s, r) => s + Number(r.valor || 0), 0)
   const totalPago = linhas.filter(l => l.status === 'pago').reduce((s, l) => s + Number(l.valor_repasse || 0), 0)
-  const totalAPagar = linhas.filter(l => l.status !== 'pago').reduce((s, l) => s + Number(l.valor_repasse || 0), 0)
-  const total = totalPago + totalAPagar
+    + reembolsos.filter(r => r.status === 'pago').reduce((s, r) => s + Number(r.valor || 0), 0)
+  const total = totalRepasses + totalReembolsos
+  const totalAPagar = total - totalPago
   const dataEmissao = new Date().toLocaleDateString('pt-BR')
   const endEmpresa = [empresa.endereco_rua, empresa.endereco_numero].filter(Boolean).join(', ')
   const cidUF = [empresa.cidade, empresa.estado].filter(Boolean).join('/')
@@ -168,18 +187,55 @@ export function RelatorioRepasseMotoristaPDF({ empresa, motorista, periodo, linh
         {linhas.map((l, i) => {
           const pago = l.status === 'pago'
           const statusTxt = pago
-            ? `✓ Pago${l.data_pagamento ? ` ${fmtData(l.data_pagamento)}` : ''}${l.forma_pagamento ? ` (${FORMA_LABEL[l.forma_pagamento] || l.forma_pagamento})` : ''}`
+            ? `Pago${l.data_pagamento ? ` ${fmtData(l.data_pagamento)}` : ''}${l.forma_pagamento ? ` (${FORMA_LABEL[l.forma_pagamento] || l.forma_pagamento})` : ''}`
             : 'A pagar'
           return (
             <View key={i} style={{ ...s.trow, ...(i % 2 === 1 ? s.trowAlt : {}) }} wrap={false}>
               <Text style={{ ...s.td, ...s.colNumero }}>{l.numero || '—'}</Text>
               <Text style={{ ...s.td, ...s.colData }}>{fmtData(l.data_hora)}</Text>
-              <Text style={{ ...s.td, ...s.colTrecho }}>{l.origem} → {l.destino}</Text>
+              <Text style={{ ...s.td, ...s.colTrecho }}>{l.origem} — {l.destino}</Text>
               <Text style={{ ...s.td, ...s.colStatus, color: pago ? AZUL : AZUL_ESCURO }}>{statusTxt}</Text>
               <Text style={{ ...s.td, ...s.colValor }}>R$ {fmtBRL(l.valor_repasse)}</Text>
             </View>
           )
         })}
+
+        {/* Reembolsos ao motorista — o que ele pagou do bolso e recebe de volta
+            junto do repasse. Mesmo visual da tabela do relatorio do cliente. */}
+        {reembolsos.length > 0 && (
+          <>
+            <View style={s.resumoRow}>
+              <Text style={{ fontFamily: 'Helvetica-Bold', fontSize: 9 }}>Subtotal repasses</Text>
+              <Text style={{ fontFamily: 'Helvetica-Bold', fontSize: 9 }}>R$ {fmtBRL(totalRepasses)}</Text>
+            </View>
+            <View style={s.faixa}><Text style={s.faixaTitulo}>Reembolsos ao motorista</Text></View>
+            <View style={{ ...s.thead, backgroundColor: MARROM }}>
+              <Text style={{ ...s.th, ...s.colData }}>Data</Text>
+              <Text style={{ ...s.th, ...s.colTrecho }}>Descrição</Text>
+              <Text style={{ ...s.th, ...s.colAtend }}>Atendimento</Text>
+              <Text style={{ ...s.th, ...s.colStatus }}>Status</Text>
+              <Text style={{ ...s.th, ...s.colValor }}>Valor</Text>
+            </View>
+            {reembolsos.map((r, i) => {
+              const pago = r.status === 'pago'
+              return (
+                <View key={i} style={{ ...s.trow, ...(i % 2 === 1 ? s.trowAlt : {}) }} wrap={false}>
+                  <Text style={{ ...s.td, ...s.colData }}>{fmtData(r.data)}</Text>
+                  <Text style={{ ...s.td, ...s.colTrecho }}>{r.categoria ? `[${r.categoria}] ` : ''}{r.descricao}</Text>
+                  <Text style={{ ...s.td, ...s.colAtend }}>{r.atendimento_numero || '—'}</Text>
+                  <Text style={{ ...s.td, ...s.colStatus, color: pago ? AZUL : AZUL_ESCURO }}>
+                    {pago ? `Pago${r.data_pagamento ? ` ${fmtData(r.data_pagamento)}` : ''}` : 'A pagar'}
+                  </Text>
+                  <Text style={{ ...s.td, ...s.colValor }}>R$ {fmtBRL(r.valor)}</Text>
+                </View>
+              )
+            })}
+            <View style={s.resumoRow}>
+              <Text style={{ fontFamily: 'Helvetica-Bold', fontSize: 9 }}>Subtotal reembolsos</Text>
+              <Text style={{ fontFamily: 'Helvetica-Bold', fontSize: 9 }}>R$ {fmtBRL(totalReembolsos)}</Text>
+            </View>
+          </>
+        )}
 
         {/* Subtotais pago/a pagar — so aparecem quando ha os dois tipos */}
         {totalPago > 0 && totalAPagar > 0 && (

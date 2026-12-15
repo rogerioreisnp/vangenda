@@ -189,7 +189,7 @@ export function ReciboPDF({ empresa, cliente, atendimento, reembolsos = [] }: Re
           <>
             <View style={s.faixa}><Text style={s.faixaTitulo}>Composição do valor</Text></View>
             <View style={{ ...s.linha, flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text style={s.valor}>Atendimento ({atendimento.origem} → {atendimento.destino})</Text>
+              <Text style={s.valor}>Atendimento ({atendimento.origem} — {atendimento.destino})</Text>
               <Text style={s.valor}>R$ {fmtBRL(valorCorrida)}</Text>
             </View>
             {reembolsos.map((r, i) => (
