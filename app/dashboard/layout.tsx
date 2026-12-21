@@ -69,10 +69,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [isEmpresaUser, setIsEmpresaUser] = useState(false)
   // isFuncionario = motorista de empresa (funcionario). Gestor e individual = false.
   const [isFuncionario, setIsFuncionario] = useState(false)
-  // Código de afiliado da Kiwify capturado no cadastro (?afid=) — usado pra
-  // montar o link de pagamento na tela de bloqueio. Ver
-  // supabase/migrations/afiliados_kiwify.sql.
-  const [afidMotorista, setAfidMotorista] = useState<string | null>(null)
 
   useEffect(() => {
     verificarAcesso()
@@ -261,13 +257,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     // 3) É motorista individual?
     const { data: motorista } = await supabase
       .from('motoristas')
-      .select('trial_inicio, assinatura_status, assinatura_expira, criado_em, afid')
+      .select('trial_inicio, assinatura_status, assinatura_expira, criado_em')
       .eq('id', userId)
       .maybeSingle()
 
     if (motorista) {
       console.log('[acesso] usuário é motorista individual')
-      setAfidMotorista(motorista.afid || null)
       checarAcessoIndividual(motorista)
       return
     }
@@ -299,7 +294,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   if (statusAcesso === 'bloqueado') {
-    return <TelaBloqueio afid={afidMotorista} />
+    return <TelaBloqueio />
   }
 
   return (
@@ -347,7 +342,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   )
 }
 
-function TelaBloqueio({ afid = null }: { afid?: string | null }) {
+function TelaBloqueio() {
   return (
     <div className="min-h-dvh flex flex-col" style={{ background: '#f0f0ec' }}>
       <div style={{ background: '#0F6E56' }} className="px-4 pt-14 pb-8 text-center">
@@ -413,7 +408,7 @@ function TelaBloqueio({ afid = null }: { afid?: string | null }) {
                 )}
               </div>
             </div>
-            <a href={afid ? `${plano.kiwifyUrl}?afid=${encodeURIComponent(afid)}` : plano.kiwifyUrl}
+            <a href={plano.kiwifyUrl}
               onClick={() => pixelClicouAssinar(`Individual ${plano.label}`, plano.valor)}
               target="_blank" rel="noopener noreferrer"
               className="block w-full py-3 rounded-xl text-center text-sm font-bold transition-all"

@@ -1,9 +1,7 @@
 'use client'
-import { Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { lerCodigoAfiliado } from '@/lib/afiliado'
 import { entrarNoAppSemPixel, pixelAbriuCadastro, pixelConcluiuCadastro } from '@/lib/pixel-meta'
 
 // Entrada direta no cadastro (2026-08-05). Antes, quem clicava "iniciar teste
@@ -35,22 +33,7 @@ const FORM_VAZIO: FormDados = {
   tipoOperacao: 'transfer',
 }
 
-// useSearchParams (pro ?afid= do afiliado) exige um Suspense boundary pra
-// nao quebrar o prerender estatico desta pagina.
 export default function RegistroEmpresaPage() {
-  return (
-    <Suspense fallback={null}>
-      <RegistroEmpresaPageInner />
-    </Suspense>
-  )
-}
-
-function RegistroEmpresaPageInner() {
-  // Código de afiliado da Kiwify, separado do nome de anúncio (os dois
-  // chegam pelo utm_content). Ver lib/afiliado.ts e
-  // supabase/migrations/afiliados_kiwify.sql.
-  const searchParams = useSearchParams()
-  const afid = lerCodigoAfiliado(searchParams)
   const [form, setForm] = useState<FormDados>(FORM_VAZIO)
   const [loading, setLoading] = useState(false)
   const [erro, setErro] = useState('')
@@ -100,7 +83,6 @@ function RegistroEmpresaPageInner() {
           email:        form.email.trim(),
           telefone:     form.telefone.trim(),
           tipoOperacao: form.tipoOperacao,
-          afid:         afid || null,
         }),
       })
 
