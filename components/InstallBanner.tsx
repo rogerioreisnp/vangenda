@@ -1,5 +1,6 @@
 'use client'
 
+import MarcaRotagenda from './MarcaRotagenda'
 import { useEffect, useState } from 'react'
 
 export default function InstallBanner() {
@@ -59,7 +60,7 @@ export default function InstallBanner() {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1 }}>
-        <img src="/icon-192.svg" width="28" height="28" alt="RotaGenda" style={{ borderRadius: '6px', flexShrink: 0 }} />
+        <MarcaRotagenda tamanho={28} escuro className="shrink-0" />
         <div style={{ lineHeight: '1.3' }}>
           <strong style={{ display: 'block', marginBottom: '2px' }}>
             Instale o RotaGenda no seu celular

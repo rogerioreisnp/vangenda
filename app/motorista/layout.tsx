@@ -1,4 +1,5 @@
 'use client'
+import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
@@ -79,13 +80,7 @@ export default function MotoristaLayout({ children }: { children: React.ReactNod
     return (
       <div className="min-h-dvh flex items-center justify-center" style={{ background: '#f0f0ec' }}>
         <div className="animate-pulse">
-          <svg width="64" height="64" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg">
-            <rect width="192" height="192" rx="42" fill="#04342C"/>
-            <text x="96" y="148" fontFamily="Arial,sans-serif" fontSize="90" fontWeight="700" fill="white" textAnchor="middle">RG</text>
-            <ellipse cx="158" cy="38" rx="22" ry="22" fill="none" stroke="#5DCAA5" strokeWidth="8"/>
-            <ellipse cx="158" cy="33" rx="11" ry="11" fill="#5DCAA5"/>
-            <polygon points="145,56 171,56 158,76" fill="none" stroke="#5DCAA5" strokeWidth="8" strokeLinejoin="round"/>
-          </svg>
+          <MarcaRotagenda tamanho={64} />
         </div>
       </div>
     )
@@ -142,10 +137,7 @@ function TelaMensagem({ titulo, texto, onSair }: { titulo: string; texto: string
   return (
     <div className="min-h-dvh flex flex-col" style={{ background: '#f0f0ec' }}>
       <div style={{ background: '#0F6E56' }} className="px-4 pt-14 pb-6 text-center">
-        <svg width="64" height="64" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" className="mx-auto mb-3">
-          <rect width="192" height="192" rx="42" fill="#04342C"/>
-          <text x="96" y="148" fontFamily="Arial,sans-serif" fontSize="90" fontWeight="700" fill="white" textAnchor="middle">RG</text>
-        </svg>
+        <MarcaRotagenda tamanho={64} escuro className="mx-auto mb-3" />
         <h1 style={{ color: '#E1F5EE' }} className="text-lg font-bold">{titulo}</h1>
       </div>
       <div className="flex-1 px-4 py-6 flex flex-col gap-4 max-w-md mx-auto w-full">

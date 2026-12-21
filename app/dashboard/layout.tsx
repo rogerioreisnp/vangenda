@@ -1,4 +1,5 @@
 'use client'
+import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
@@ -277,13 +278,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return (
       <div className="min-h-dvh flex items-center justify-center" style={{ background: '#f0f0ec' }}>
         <div className="animate-pulse">
-          <svg width="64" height="64" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg">
-            <rect width="192" height="192" rx="42" fill="#04342C"/>
-            <text x="96" y="148" fontFamily="Arial,sans-serif" fontSize="90" fontWeight="700" fill="white" textAnchor="middle">RG</text>
-            <ellipse cx="158" cy="38" rx="22" ry="22" fill="none" stroke="#5DCAA5" strokeWidth="8"/>
-            <ellipse cx="158" cy="33" rx="11" ry="11" fill="#5DCAA5"/>
-            <polygon points="145,56 171,56 158,76" fill="none" stroke="#5DCAA5" strokeWidth="8" strokeLinejoin="round"/>
-          </svg>
+          <MarcaRotagenda tamanho={64} />
         </div>
       </div>
     )
@@ -346,13 +341,7 @@ function TelaBloqueio() {
   return (
     <div className="min-h-dvh flex flex-col" style={{ background: '#f0f0ec' }}>
       <div style={{ background: '#0F6E56' }} className="px-4 pt-14 pb-8 text-center">
-        <svg width="80" height="80" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" className="mb-3 mx-auto">
-          <rect width="192" height="192" rx="42" fill="#04342C"/>
-          <text x="96" y="148" fontFamily="Arial,sans-serif" fontSize="90" fontWeight="700" fill="white" textAnchor="middle">RG</text>
-          <ellipse cx="158" cy="38" rx="22" ry="22" fill="none" stroke="#5DCAA5" strokeWidth="8"/>
-          <ellipse cx="158" cy="33" rx="11" ry="11" fill="#5DCAA5"/>
-          <polygon points="145,56 171,56 158,76" fill="none" stroke="#5DCAA5" strokeWidth="8" strokeLinejoin="round"/>
-        </svg>
+        <MarcaRotagenda tamanho={80} escuro className="mb-3 mx-auto" />
         <h1 style={{ color: '#E1F5EE' }} className="text-xl font-bold">RotaGenda</h1>
         <p style={{ color: '#9FE1CB' }} className="text-sm mt-1">Gestão de agendamentos, passagens e finanças para vans, táxis, transfers e operadores de turismo</p>
       </div>
@@ -446,13 +435,7 @@ function TelaBloqueioEmpresa() {
   return (
     <div className="min-h-dvh flex flex-col" style={{ background: '#f0f0ec' }}>
       <div style={{ background: '#0F6E56' }} className="px-4 pt-14 pb-8 text-center">
-        <svg width="80" height="80" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" className="mb-3 mx-auto">
-          <rect width="192" height="192" rx="42" fill="#04342C"/>
-          <text x="96" y="148" fontFamily="Arial,sans-serif" fontSize="90" fontWeight="700" fill="white" textAnchor="middle">RG</text>
-          <ellipse cx="158" cy="38" rx="22" ry="22" fill="none" stroke="#5DCAA5" strokeWidth="8"/>
-          <ellipse cx="158" cy="33" rx="11" ry="11" fill="#5DCAA5"/>
-          <polygon points="145,56 171,56 158,76" fill="none" stroke="#5DCAA5" strokeWidth="8" strokeLinejoin="round"/>
-        </svg>
+        <MarcaRotagenda tamanho={80} escuro className="mb-3 mx-auto" />
         <h1 style={{ color: '#E1F5EE' }} className="text-xl font-bold">RotaGenda</h1>
         <p style={{ color: '#9FE1CB' }} className="text-sm mt-1">Gestão de agendamentos para sua empresa</p>
       </div>

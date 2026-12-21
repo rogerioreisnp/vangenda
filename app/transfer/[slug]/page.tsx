@@ -1,4 +1,5 @@
 'use client'
+import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { formatarTelefoneWhatsApp } from '@/lib/telefone'
@@ -252,13 +253,7 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
   if (loading) return (
     <div className="min-h-dvh flex items-center justify-center" style={{ background: '#f0f0ec' }}>
       <div className="animate-pulse">
-        <svg width="64" height="64" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg">
-          <rect width="192" height="192" rx="42" fill="#04342C"/>
-          <text x="96" y="148" fontFamily="Arial,sans-serif" fontSize="90" fontWeight="700" fill="white" textAnchor="middle">RG</text>
-          <ellipse cx="158" cy="38" rx="22" ry="22" fill="none" stroke="#5DCAA5" strokeWidth="8"/>
-          <ellipse cx="158" cy="33" rx="11" ry="11" fill="#5DCAA5"/>
-          <polygon points="145,56 171,56 158,76" fill="none" stroke="#5DCAA5" strokeWidth="8" strokeLinejoin="round"/>
-        </svg>
+        <MarcaRotagenda tamanho={64} />
       </div>
     </div>
   )
@@ -280,13 +275,7 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
             className="h-16 object-contain mx-auto mb-3 rounded-xl"
             onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
         ) : (
-          <svg width="64" height="64" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" className="mb-2 mx-auto">
-            <rect width="192" height="192" rx="42" fill="#04342C"/>
-            <text x="96" y="148" fontFamily="Arial,sans-serif" fontSize="90" fontWeight="700" fill="white" textAnchor="middle">RG</text>
-            <ellipse cx="158" cy="38" rx="22" ry="22" fill="none" stroke="#5DCAA5" strokeWidth="8"/>
-            <ellipse cx="158" cy="33" rx="11" ry="11" fill="#5DCAA5"/>
-            <polygon points="145,56 171,56 158,76" fill="none" stroke="#5DCAA5" strokeWidth="8" strokeLinejoin="round"/>
-          </svg>
+          <MarcaRotagenda tamanho={64} escuro className="mb-2 mx-auto" />
         )}
         <h1 className="text-xl font-bold text-white">{empresa.nome}</h1>
         <p className="text-sm mt-1" style={{ color: 'rgba(255,255,255,0.85)' }}>✈️ Solicitar Transfer</p>
