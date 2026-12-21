@@ -6229,13 +6229,16 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               </div>
             )}
 
-            {/* Bloco Volta — aparece em 3 casos:
+            {/* Bloco Volta — aparece sempre que a corrida tem ida+volta:
                 1. Criando nova corrida com ida-volta marcada
                 2. Editando corrida do link publico (retorno_data na mesma linha)
-                Nao aparece quando editando um PAR (voltaIdEditando != null), porque
-                nesse caso a volta e outra linha completa e ha logica separada de
-                atualizacao com origem_volta/destino_volta/etc. */}
-            {!voltaIdEditando && form.ida_volta && (
+                3. Editando PAR (duas linhas em corridas_empresa)
+                Pra o caso 3, salvar() propaga origem_volta/destino_volta/
+                data_retorno/horario_retorno pra linha da volta (vide a logica
+                em "if (voltaIdEditando)" dentro de salvar). Fix 2026-12-21:
+                antes o bloco escondia em modo edicao de par — o Julimar nao
+                conseguia alterar data/horario da volta pela tela. */}
+            {form.ida_volta && (
               <div className="rounded-xl px-3 py-3" style={{ background: '#EEEDFE' }}>
                 <div className="flex items-center justify-between mb-2">
                   <p className="text-xs font-semibold" style={{ color: '#3C3489' }}>🔁 Volta</p>
