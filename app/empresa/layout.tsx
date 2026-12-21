@@ -4,6 +4,7 @@ import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import OneSignalInit from '@/components/OneSignalInit'
+import { pixelClicouAssinar } from '@/lib/pixel-meta'
 
 // Slot "rotas/clientes" e contextual: rota_fixa ve "Rotas" (usa muito),
 // transfer ve "Clientes" (nao tem rotas fixas mas gerencia clientes PJ/PF).
@@ -389,6 +390,7 @@ function TelaTrialExpirado({ onSair, motivo = 'trial', afid = null }: { onSair: 
                     <p className="text-[10px] text-gray-400 mt-0.5">{p.precoLabel}</p>
                   </div>
                   <a href={afid ? `${p.kiwifyUrl}?afid=${encodeURIComponent(afid)}` : p.kiwifyUrl}
+                    onClick={() => pixelClicouAssinar(`Empresarial ${p.nome}`, p.preco)}
                     target="_blank" rel="noopener noreferrer"
                     className="px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap"
                     style={{ background: p.destaque ? '#0F6E56' : '#1D9E75', color: '#fff' }}>

@@ -4,6 +4,7 @@ import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import OneSignalInit from '@/components/OneSignalInit'
+import { pixelClicouAssinar } from '@/lib/pixel-meta'
 
 const NAV_ITEMS_TODOS = [
   { href: '/dashboard', label: 'Início', emoji: '⌂' },
@@ -16,6 +17,7 @@ type PlanoAssinatura = {
   id: string
   label: string
   preco: string
+  valor: number
   periodo?: string
   precoVista?: string
   economia?: string
@@ -29,6 +31,7 @@ const PLANOS: PlanoAssinatura[] = [
     id: 'mensal',
     label: 'Mensal',
     preco: 'R$ 49,90',
+    valor: 49.90,
     periodo: '/mês',
     destaque: false,
     kiwifyUrl: 'https://pay.kiwify.com.br/XcKd7Q0',
@@ -37,6 +40,7 @@ const PLANOS: PlanoAssinatura[] = [
     id: 'semestral',
     label: 'Semestral',
     preco: '6x de R$ 46,88',
+    valor: 249.90,
     precoVista: 'ou R$ 249,90 à vista',
     economia: 'Economia de 30%',
     destaque: false,
@@ -46,6 +50,7 @@ const PLANOS: PlanoAssinatura[] = [
     id: 'anual',
     label: 'Anual',
     preco: '12x de R$ 37,11',
+    valor: 358.80,
     precoVista: 'ou R$ 358,80 à vista',
     economia: 'Economia de 50%',
     badge: '⭐ Melhor custo-benefício',
@@ -409,6 +414,7 @@ function TelaBloqueio({ afid = null }: { afid?: string | null }) {
               </div>
             </div>
             <a href={afid ? `${plano.kiwifyUrl}?afid=${encodeURIComponent(afid)}` : plano.kiwifyUrl}
+              onClick={() => pixelClicouAssinar(`Individual ${plano.label}`, plano.valor)}
               target="_blank" rel="noopener noreferrer"
               className="block w-full py-3 rounded-xl text-center text-sm font-bold transition-all"
               style={{

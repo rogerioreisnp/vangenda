@@ -2,6 +2,7 @@
 import { Suspense, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { lerCodigoAfiliado } from '@/lib/afiliado'
 
 const WHATSAPP_SUPORTE = '5595984143839'
 const WHATSAPP_LINK = `https://wa.me/${WHATSAPP_SUPORTE}?text=Ol%C3%A1%2C%20preciso%20de%20ajuda%20para%20acessar%20minha%20conta%20no%20RotaGenda.`
@@ -20,14 +21,11 @@ function LoginPageInner() {
   const router = useRouter()
   // Código de afiliado da Kiwify, capturado no primeiro acesso e gravado
   // junto com a conta — sem isso, quem indica só ganha comissão se a pessoa
-  // pagar direto no link da Kiwify, na hora. Lê de utm_content PRIMEIRO
-  // porque é o que sobrevive à página de vendas (rotagenda.com.br/lp-
-  // rotagenda-empresa): testamos em 2026-08-16 e ela repassa os UTMs pro
-  // link de cadastro, mas descarta um `?afid=` cru no redirect do Kiwify.
-  // afid como fallback cobre quem chega direto (sem passar pela pagina de
-  // vendas). Ver supabase/migrations/afiliados_kiwify.sql.
+  // pagar direto no link da Kiwify, na hora. Como separar o código do nome
+  // de anúncio está em lib/afiliado.ts.
+  // Ver supabase/migrations/afiliados_kiwify.sql.
   const searchParams = useSearchParams()
-  const afid = searchParams.get('utm_content') || searchParams.get('afid')
+  const afid = lerCodigoAfiliado(searchParams)
   const [modo, setModo] = useState<'login' | 'cadastro' | 'recuperar'>('login')
   const [loading, setLoading] = useState(false)
   const [verificandoSessao, setVerificandoSessao] = useState(true)
@@ -306,7 +304,7 @@ function LoginPageInner() {
       </div>
 
       <p className="text-xs text-gray-400 mt-4 text-center">
-        RotaGenda © {new Date().getFullYear()}
+        RotaGenda © {new Date().getFullYear()} · <a href="/privacidade" className="underline">Privacidade</a>
       </p>
     </div>
   )

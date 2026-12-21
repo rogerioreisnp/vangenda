@@ -1,8 +1,10 @@
 'use client'
-import { Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
+import { lerCodigoAfiliado } from '@/lib/afiliado'
+import { entrarNoAppSemPixel, pixelAbriuCadastro, pixelConcluiuCadastro } from '@/lib/pixel-meta'
 
 // Entrada direta no cadastro (2026-08-05). Antes, quem clicava "iniciar teste
 // gratis" na pagina de vendas caia primeiro numa tela de escolha de plano com
@@ -44,17 +46,17 @@ export default function RegistroEmpresaPage() {
 }
 
 function RegistroEmpresaPageInner() {
-  const router = useRouter()
-  // Código de afiliado da Kiwify — lê utm_content PRIMEIRO (é o que
-  // sobrevive à página de vendas, que repassa UTMs mas descarta um
-  // `?afid=` cru), com afid como fallback pra quem chega direto. Ver
+  // Código de afiliado da Kiwify, separado do nome de anúncio (os dois
+  // chegam pelo utm_content). Ver lib/afiliado.ts e
   // supabase/migrations/afiliados_kiwify.sql.
   const searchParams = useSearchParams()
-  const afid = searchParams.get('utm_content') || searchParams.get('afid')
+  const afid = lerCodigoAfiliado(searchParams)
   const [form, setForm] = useState<FormDados>(FORM_VAZIO)
   const [loading, setLoading] = useState(false)
   const [erro, setErro] = useState('')
   const [erroTelefone, setErroTelefone] = useState('')
+
+  useEffect(() => { pixelAbriuCadastro() }, [])
 
   const set = (k: keyof FormDados) =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -105,7 +107,10 @@ function RegistroEmpresaPageInner() {
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Erro ao criar empresa')
 
-      router.push('/empresa')
+      pixelConcluiuCadastro(form.tipoOperacao, {
+        email: form.email, telefone: form.telefone, nome: form.nome,
+      })
+      entrarNoAppSemPixel('/empresa')
     } catch (err: any) {
       const msgs: Record<string, string> = {
         'User already registered':                    'Este e-mail já está cadastrado. Tente fazer login.',
@@ -113,7 +118,8 @@ function RegistroEmpresaPageInner() {
         'Database error saving new user':              'Erro ao salvar. Tente novamente ou fale com o suporte.',
       }
       setErro(msgs[err.message] || err.message || 'Erro ao criar conta. Tente novamente.')
-    } finally {
+      // Só libera o botão se deu erro: no sucesso a página já está saindo, e
+      // reabilitar deixaria a pessoa clicar de novo.
       setLoading(false)
     }
   }
@@ -204,7 +210,10 @@ function RegistroEmpresaPageInner() {
           </button>
 
           <p className="text-xs text-gray-400 text-center">
-            Ao criar sua conta você concorda com os termos de uso do RotaGenda.
+            Ao criar sua conta você concorda com a nossa{' '}
+            <a href="/privacidade" target="_blank" className="underline" style={{ color: '#0F6E56' }}>
+              Política de Privacidade
+            </a>.
           </p>
 
           <div className="text-center py-2">
