@@ -4493,6 +4493,23 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                       style={{ background: STATUS_COR[voltaDaFicha.status]?.bg ?? '#FEF3C7', color: STATUS_COR[voltaDaFicha.status]?.text ?? '#92400E' }}>
                       {STATUS_COR[voltaDaFicha.status]?.label ?? voltaDaFicha.status}
                     </span>
+                    {/* Botao de editar — leva pro mesmo form do editar da ficha
+                        (edita ida+volta juntos), mas colocado aqui dentro do
+                        bloco Volta pra ficar visivel. Julimar nao achava o
+                        ✏️ do topo ao tentar editar a volta cancelada e
+                        pensava que nao dava pra editar (2026-12-20). */}
+                    {podeAgir && (
+                      <button
+                        onClick={() => {
+                          setModalFichaAberto(false)
+                          abrirEditar(corridaFicha, voltaDaFicha.id)
+                        }}
+                        title="Editar ida e volta"
+                        className="px-2 py-1 rounded-lg text-[10px] font-medium"
+                        style={{ background: '#fff', color: '#3C3489' }}>
+                        ✏️
+                      </button>
+                    )}
                     {podeAgir && !vCancelada && !vConcluida && (
                       <button
                         onClick={async () => {
