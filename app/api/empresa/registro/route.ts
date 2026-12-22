@@ -1,5 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
+import { enviarEmailsDoCadastro } from '@/lib/email-boas-vindas'
+
+const UM_DIA = 24 * 60 * 60 * 1000
 
 export async function POST(req: NextRequest) {
   const supabaseAdmin = createClient(
@@ -20,6 +23,30 @@ export async function POST(req: NextRequest) {
     const telLimpo = (telefone ?? '').replace(/\D/g, '')
     if (telLimpo.length < 10) {
       return NextResponse.json({ error: 'Telefone obrigatório (mínimo 10 dígitos com DDD)' }, { status: 400 })
+    }
+
+    // Logo após o signUp a tela ainda não tem login para mandar. Então a
+    // conferência é pela própria conta: tem que existir, ser nova, ter este
+    // e-mail e ainda não ter empresa. Sem isso, qualquer um poderia criar
+    // empresas e disparar e-mails em nome do RotaGenda.
+    const [{ data: conta, error: errConta }, { data: jaGestor, error: errJaGestor }] = await Promise.all([
+      supabaseAdmin.auth.admin.getUserById(userId),
+      supabaseAdmin.from('gestores').select('id').eq('user_id', userId).limit(1),
+    ])
+    const usuario = conta?.user
+    if (
+      errConta || !usuario?.email ||
+      usuario.email.toLowerCase() !== String(email).trim().toLowerCase() ||
+      Date.now() - new Date(usuario.created_at).getTime() > UM_DIA
+    ) {
+      return NextResponse.json(
+        { error: 'Não foi possível confirmar sua conta. Se você já tem cadastro, faça login ou fale com o suporte.' },
+        { status: 403 }
+      )
+    }
+    if (errJaGestor) throw errJaGestor
+    if (jaGestor?.length) {
+      return NextResponse.json({ error: 'Esta conta já tem uma empresa. Faça login para entrar.' }, { status: 409 })
     }
 
     const trialFim = new Date()
@@ -56,6 +83,14 @@ export async function POST(req: NextRequest) {
       })
 
     if (errGestor) throw errGestor
+
+    await enviarEmailsDoCadastro({
+      nomeEmpresa:  String(nomeEmpresa),
+      nomeGestor:   String(nomeGestor),
+      email:        usuario.email,
+      telefone:     String(telefone),
+      tipoOperacao: String(tipoOperacao || 'transfer'),
+    })
 
     return NextResponse.json({ success: true, empresaId: empresa.id })
   } catch (err: any) {

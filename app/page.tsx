@@ -268,6 +268,9 @@ export default function LoginPage() {
             </svg>
             Falar com o suporte
           </a>
+          <a href="/instalar" className="block text-xs font-medium mt-3 underline" style={{ color: '#0F6E56' }}>
+            Como instalar no celular
+          </a>
         </div>
       </div>
 
