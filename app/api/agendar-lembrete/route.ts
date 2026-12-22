@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
 import { agendarLembreteCorrida } from '@/lib/lembrete'
+import { quemChamou } from '@/lib/quem-chamou'
 
 /**
  * Agenda (ou reagenda/cancela) o lembrete pre-atendimento no OneSignal.
@@ -37,6 +38,18 @@ export async function POST(req: NextRequest) {
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     )
+
+    const quem = await quemChamou(req, supabase)
+    if (!quem) return NextResponse.json({ error: 'Não autorizado' }, { status: 401 })
+
+    const { data: corrida } = await supabase
+      .from('corridas_empresa')
+      .select('empresa_id')
+      .eq('id', corrida_id)
+      .maybeSingle()
+    if (corrida && !quem.empresas.includes(corrida.empresa_id)) {
+      return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
+    }
 
     return NextResponse.json(await agendarLembreteCorrida(supabase, corrida_id))
   } catch (err) {

@@ -79,7 +79,6 @@ export default function AgendarPage({ params }: { params: { slug: string } }) {
   })
   const [valorUnitario, setValorUnitario] = useState<number | null>(null)
   const [salvando, setSalvando] = useState(false)
-  const [agendamentoId, setAgendamentoId] = useState<string | null>(null)
   const [vagasOcupadas, setVagasOcupadas] = useState(0)
   const [verificandoVagas, setVerificandoVagas] = useState(false)
   const [erroMsg, setErroMsg] = useState<string | null>(null)
@@ -140,7 +139,7 @@ export default function AgendarPage({ params }: { params: { slug: string } }) {
 
   async function carregarMotorista() {
     const { data: mot, error: errMot } = await supabase
-      .from('motoristas').select('*').eq('id', params.slug).single()
+      .from('motoristas').select('id, nome, telefone, foto_url, dias_trabalho, capacidade_van, pagamento_obrigatorio, pix_chave, pix_tipo').eq('id', params.slug).single()
     if (errMot) console.error('Erro motorista:', errMot)
     if (!mot) {
       // Slug não é um motorista — verifica se é uma empresa
@@ -170,14 +169,18 @@ export default function AgendarPage({ params }: { params: { slug: string } }) {
   async function verificarVagas() {
     if (!rota || !form.data || !form.turno) return
     setVerificandoVagas(true)
-    const { count } = await supabase
-      .from('agendamentos')
-      .select('*', { count: 'exact', head: true })
-      .eq('rota_id', rota.id)
-      .eq('data_viagem', form.data)
-      .eq('turno', form.turno)
-      .neq('status', 'cancelado')
-    setVagasOcupadas(count || 0)
+    try {
+      const resp = await fetch('/api/agendar/vagas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rota_id: rota.id, data: form.data, turno: form.turno }),
+      })
+      const { ocupadas } = await resp.json()
+      setVagasOcupadas(ocupadas || 0)
+    } catch (e) {
+      console.error('Erro ao verificar vagas:', e)
+      setVagasOcupadas(0)
+    }
     setVerificandoVagas(false)
   }
 
@@ -294,10 +297,8 @@ export default function AgendarPage({ params }: { params: { slug: string } }) {
       quantidade_bagagem: form.quantidade_bagagem || 0,
     }))
 
-    const { data, error } = await supabase
-      .from('agendamentos')
-      .insert(agendamentos)
-      .select()
+    // Sem .select(): o visitante grava, mas nao pode ler os agendamentos.
+    const { error } = await supabase.from('agendamentos').insert(agendamentos)
 
     setSalvando(false)
 
@@ -307,16 +308,11 @@ export default function AgendarPage({ params }: { params: { slug: string } }) {
       return
     }
 
-    if (data && data.length > 0) {
-      setAgendamentoId(data[0].id)
-      enviarNotificacao(form.quantidade)
-      if (motorista.pagamento_obrigatorio && motorista.pix_chave) {
-        setEtapa('pix')
-      } else {
-        setEtapa('sucesso')
-      }
+    enviarNotificacao(form.quantidade)
+    if (motorista.pagamento_obrigatorio && motorista.pix_chave) {
+      setEtapa('pix')
     } else {
-      setErroMsg('Não foi possível concluir o agendamento. Tente novamente.')
+      setEtapa('sucesso')
     }
   }
 

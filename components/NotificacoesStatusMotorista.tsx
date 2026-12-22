@@ -1,4 +1,5 @@
 'use client'
+import { cabecalhoComLogin } from '@/lib/cabecalho-login'
 import { useEffect, useState } from 'react'
 
 type Estado = 'checando' | 'ativo' | 'inativo' | 'bloqueado' | 'nao_suportado'
@@ -90,7 +91,7 @@ export default function NotificacoesStatusMotorista({ motoristaId }: { motorista
     try {
       const res = await fetch('/api/notificar-agendamento', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await cabecalhoComLogin(),
         body: JSON.stringify({ motorista_id: motoristaId, teste: true }),
       })
       const data = await res.json()

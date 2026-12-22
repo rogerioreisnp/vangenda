@@ -235,13 +235,13 @@ export default function AgendamentoPublico({
   async function buscarEnderecosPorTelefone(telefone: string) {
     if (!telefone.trim() || empresa.tipo_operacao === 'rota_fixa') return
     try {
-      const { data } = await supabase
-        .from('enderecos_clientes')
-        .select('endereco')
-        .eq('empresa_id', empresa.id)
-        .eq('telefone', telefone.trim())
-        .order('contador', { ascending: false })
-      setEnderecosSugeridos(data?.map(r => r.endereco) ?? [])
+      const resp = await fetch('/api/transfer/enderecos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ empresa_id: empresa.id, telefone }),
+      })
+      const { enderecos } = await resp.json()
+      setEnderecosSugeridos(enderecos ?? [])
     } catch {}
   }
 
@@ -260,29 +260,14 @@ export default function AgendamentoPublico({
     return ref ? `${linhas} (${ref})` : linhas
   }
 
-  async function salvarEndereco(endereco: string) {
-    if (!endereco.trim()) return
+  // O servidor pega origem e destino do pedido que acabou de ser gravado.
+  async function salvarEnderecosDoPedido() {
     try {
-      const { data: existing } = await supabase
-        .from('enderecos_clientes')
-        .select('id, contador')
-        .eq('empresa_id', empresa.id)
-        .eq('telefone', form.telefone.trim())
-        .eq('endereco', endereco.trim())
-        .maybeSingle()
-      if (existing) {
-        await supabase
-          .from('enderecos_clientes')
-          .update({ contador: (existing.contador || 1) + 1 })
-          .eq('id', existing.id)
-      } else {
-        await supabase.from('enderecos_clientes').insert({
-          empresa_id: empresa.id,
-          telefone: form.telefone.trim(),
-          endereco: endereco.trim(),
-          contador: 1,
-        })
-      }
+      await fetch('/api/transfer/enderecos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ empresa_id: empresa.id, telefone: form.telefone, salvar: true }),
+      })
     } catch {}
   }
 
@@ -637,8 +622,7 @@ export default function AgendamentoPublico({
       }
 
       // Salva endereços para autocomplete futuro
-      await salvarEndereco(origemSave)
-      await salvarEndereco(destinoSave)
+      await salvarEnderecosDoPedido()
 
       try {
         localStorage.setItem('ag_nome', form.nome.trim())

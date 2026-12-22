@@ -2266,10 +2266,11 @@ export default function AgendamentosPage() {
 
   // Dispara push notification pro motorista quando o gestor atribui uma
   // corrida a ele. Fire-and-forget — se falhar não trava o fluxo do salvar.
-  function notificarMotoristaAtribuido(motoristasEmpresaId: string, corridaId: string, origem: string, destino: string, dataHora: string, tipoServico: string | null) {
+  async function notificarMotoristaAtribuido(motoristasEmpresaId: string, corridaId: string, origem: string, destino: string, dataHora: string, tipoServico: string | null) {
+    const headers = await cabecalhoComLogin()
     fetch('/api/notificar-motorista', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         motoristas_empresa_id: motoristasEmpresaId,
         corrida_id: corridaId,

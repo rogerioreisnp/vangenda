@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { cabecalhoComLogin } from './cabecalho-login'
 
 /**
  * Refaz o lembrete do motorista de acordo com a situação atual da corrida
@@ -9,7 +10,7 @@ export async function agendarLembrete(corridaId: string): Promise<void> {
   try {
     await fetch('/api/agendar-lembrete', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await cabecalhoComLogin(),
       body: JSON.stringify({ corrida_id: corridaId }),
     })
   } catch (e) {

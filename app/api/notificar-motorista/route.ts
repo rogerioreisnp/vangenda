@@ -1,9 +1,10 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
+import { quemChamou } from '@/lib/quem-chamou'
 
 // Notifica o motorista funcionário quando o gestor atribui uma corrida
 // a ele. Push notification via OneSignal, filtrado pela tag
-// motorista_id = user.id do motorista.
+// motorista_id = user.id do motorista. Exige login de gestor da empresa dele.
 export async function POST(req: NextRequest) {
   const {
     motoristas_empresa_id,
@@ -30,12 +31,18 @@ export async function POST(req: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!
   )
+  const quem = await quemChamou(req, supabase)
+  if (!quem) return NextResponse.json({ error: 'Não autorizado' }, { status: 401 })
+
   const { data: motEmp } = await supabase
     .from('motoristas_empresa')
-    .select('user_id, nome')
+    .select('user_id, nome, empresa_id')
     .eq('id', motoristas_empresa_id)
     .maybeSingle()
 
+  if (motEmp && !quem.empresasGestor.includes(motEmp.empresa_id)) {
+    return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
+  }
   if (!motEmp?.user_id) {
     return NextResponse.json({ error: 'Motorista sem user_id (não tem login)' }, { status: 400 })
   }

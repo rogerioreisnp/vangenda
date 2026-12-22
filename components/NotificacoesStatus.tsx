@@ -1,4 +1,5 @@
 'use client'
+import { cabecalhoComLogin } from '@/lib/cabecalho-login'
 import { useEffect, useState } from 'react'
 
 type Estado = 'checando' | 'ativo' | 'inativo' | 'bloqueado' | 'nao_suportado'
@@ -92,7 +93,7 @@ export default function NotificacoesStatus({ empresaId }: { empresaId: string })
     try {
       const res = await fetch('/api/notificar-agendamento', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await cabecalhoComLogin(),
         body: JSON.stringify({ empresa_id: empresaId, teste: true }),
       })
       const data = await res.json()

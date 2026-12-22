@@ -3,6 +3,7 @@ import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
+import { agendarLembrete } from '@/lib/lembrete-tela'
 import ListaFrases from './ListaFrases'
 
 type Empresa = {
@@ -234,15 +235,7 @@ export default function ConfiguracoesEmpresaPage() {
       const ids = (futuras || []).map(c => c.id)
       // Em série pra não disparar 200 requisições de uma vez.
       for (const id of ids) {
-        try {
-          await fetch('/api/agendar-lembrete', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ corrida_id: id }),
-          })
-        } catch (e) {
-          console.error('[reagendar-lembretes] falhou em', id, e)
-        }
+        await agendarLembrete(id)
       }
       if (ids.length > 0) setReagendados(ids.length)
       setTimeout(() => setReagendados(null), 4000)
