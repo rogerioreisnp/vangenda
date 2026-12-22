@@ -13,14 +13,13 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json()
-    console.log('[kiwify] Payload recebido:', JSON.stringify(body))
 
     // Validar token
     const webhookToken = process.env.KIWIFY_WEBHOOK_TOKEN
     if (webhookToken) {
       const tokenRecebido = req.nextUrl.searchParams.get('token') ?? body?.token
       if (tokenRecebido !== webhookToken) {
-        console.warn('[kiwify] Token inválido. Recebido:', tokenRecebido)
+        console.warn('[kiwify] Token inválido')
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
       }
     }
@@ -36,7 +35,8 @@ export async function POST(req: NextRequest) {
     // quando o cliente faz uma compra nova (ex: trocou mensal por anual).
     const subscriptionId: string | null = order?.subscription_id ?? order?.Subscription?.id ?? null
 
-    console.log(`[kiwify] event: ${eventType} | email: ${email} | produto: ${nomeProduto} | plano: ${planName} | expira: ${accessUntil} | assinatura: ${subscriptionId}`)
+    // Nao registrar o payload nem o e-mail: sao dados pessoais do comprador.
+    console.log(`[kiwify] event: ${eventType} | pedido: ${order?.order_id ?? order?.id ?? null} | produto: ${nomeProduto} | plano: ${planName} | expira: ${accessUntil} | assinatura: ${subscriptionId}`)
 
     // Eventos que ATIVAM/RENOVAM acesso (compra aprovada + renovação recorrente).
     // Cobre variações porque a Kiwify não documenta 100% os nomes técnicos.
@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
       // Guarda o pagamento em `pagamentos_orfaos` pra não perder + notifica o
       // admin por email pra resolver manualmente (linkar ao user_id correto).
       // Case real: Girassol tour, 2026-07-19.
-      console.warn(`[kiwify] Órfão — email não cadastrado: ${email} | plano: ${planoParam} | expira: ${expira}`)
+      console.warn(`[kiwify] Órfão — email não cadastrado | pedido: ${order?.order_id ?? order?.id ?? null} | plano: ${planoParam} | expira: ${expira}`)
 
       const valorPago = Number(order?.Commissions?.charge_amount ?? order?.CheckoutValueByCurrency?.value ?? order?.total_amount ?? 0) / 100
       const kiwifyOrderId = order?.order_id ?? order?.id ?? null
