@@ -1404,7 +1404,7 @@ export default function AgendamentoPublico({
                 <p className="text-xs text-gray-500 -mt-1">Pode ser o nome do local (ex: "Aeroporto de Boa Vista") — não precisa preencher todos os campos.</p>
                 <div style={{ display: 'grid', gridTemplateColumns: '70% 30%', gap: '8px' }}>
                   <Campo label="Rua / Logradouro">
-                    <input value={form.rua} onChange={e => setForm(f => ({ ...f, rua: e.target.value }))}
+                    <input list="sugestoes-enderecos" value={form.rua} onChange={e => setForm(f => ({ ...f, rua: e.target.value }))}
                       placeholder="Ex: Rua das Flores" className="campo-input" />
                   </Campo>
                   <Campo label="Número">
@@ -1435,7 +1435,7 @@ export default function AgendamentoPublico({
                 <p className="text-xs text-gray-500 -mt-1">Pode ser o nome do local (ex: "Hotel Copacabana Palace") — não precisa preencher todos os campos.</p>
                 <div style={{ display: 'grid', gridTemplateColumns: '70% 30%', gap: '8px' }}>
                   <Campo label="Rua / Logradouro">
-                    <input value={form.rua_desembarque} onChange={e => setForm(f => ({ ...f, rua_desembarque: e.target.value }))}
+                    <input list="sugestoes-enderecos" value={form.rua_desembarque} onChange={e => setForm(f => ({ ...f, rua_desembarque: e.target.value }))}
                       placeholder="Ex: Rua das Palmeiras" className="campo-input" />
                   </Campo>
                   <Campo label="Número">
@@ -1468,7 +1468,7 @@ export default function AgendamentoPublico({
                     <p className="text-xs font-semibold uppercase tracking-wide mt-2" style={{ color: '#3C3489' }}>🔁 Endereço de embarque (volta) <span className="normal-case font-normal text-gray-400">— pré-preenchido, edite se for outro lugar</span></p>
                     <div style={{ display: 'grid', gridTemplateColumns: '70% 30%', gap: '8px' }}>
                       <Campo label="Rua / Logradouro">
-                        <input value={form.rua_retorno_embarque} onChange={e => setForm(f => ({ ...f, rua_retorno_embarque: e.target.value }))}
+                        <input list="sugestoes-enderecos" value={form.rua_retorno_embarque} onChange={e => setForm(f => ({ ...f, rua_retorno_embarque: e.target.value }))}
                           placeholder="Ex: Rua das Palmeiras" className="campo-input" />
                       </Campo>
                       <Campo label="Número">
@@ -1498,7 +1498,7 @@ export default function AgendamentoPublico({
                     <p className="text-xs font-semibold uppercase tracking-wide mt-2" style={{ color: '#3C3489' }}>🏁 Endereço de desembarque (volta) <span className="normal-case font-normal text-gray-400">— pré-preenchido, edite se for outro lugar</span></p>
                     <div style={{ display: 'grid', gridTemplateColumns: '70% 30%', gap: '8px' }}>
                       <Campo label="Rua / Logradouro">
-                        <input value={form.rua_retorno_desembarque} onChange={e => setForm(f => ({ ...f, rua_retorno_desembarque: e.target.value }))}
+                        <input list="sugestoes-enderecos" value={form.rua_retorno_desembarque} onChange={e => setForm(f => ({ ...f, rua_retorno_desembarque: e.target.value }))}
                           placeholder="Ex: Rua das Flores" className="campo-input" />
                       </Campo>
                       <Campo label="Número">
@@ -1568,7 +1568,7 @@ export default function AgendamentoPublico({
                     <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mt-1">📍 Endereço de embarque</p>
                     <div style={{ display: 'grid', gridTemplateColumns: '70% 30%', gap: '8px' }}>
                       <Campo label="Rua / Logradouro">
-                        <input value={p.rua}
+                        <input list="sugestoes-enderecos" value={p.rua}
                           onChange={e => setPassageirosExtras(prev => prev.map((pp, i) => i === idx ? { ...pp, rua: e.target.value } : pp))}
                           placeholder="Ex: Rua das Flores" className="campo-input" />
                       </Campo>
@@ -1603,7 +1603,7 @@ export default function AgendamentoPublico({
                     <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mt-1">🏁 Endereço de desembarque</p>
                     <div style={{ display: 'grid', gridTemplateColumns: '70% 30%', gap: '8px' }}>
                       <Campo label="Rua / Logradouro">
-                        <input value={p.rua_desembarque}
+                        <input list="sugestoes-enderecos" value={p.rua_desembarque}
                           onChange={e => setPassageirosExtras(prev => prev.map((pp, i) => i === idx ? { ...pp, rua_desembarque: e.target.value } : pp))}
                           placeholder="Ex: Rua das Palmeiras" className="campo-input" />
                       </Campo>
@@ -1642,7 +1642,7 @@ export default function AgendamentoPublico({
                         <p className="text-xs font-semibold uppercase tracking-wide mt-2" style={{ color: '#3C3489' }}>🔁 Embarque (volta) <span className="normal-case font-normal text-gray-400">— pré-preenchido, edite se necessário</span></p>
                         <div style={{ display: 'grid', gridTemplateColumns: '70% 30%', gap: '8px' }}>
                           <Campo label="Rua / Logradouro">
-                            <input value={p.rua_retorno_embarque}
+                            <input list="sugestoes-enderecos" value={p.rua_retorno_embarque}
                               onChange={e => setPassageirosExtras(prev => prev.map((pp, i) => i === idx ? { ...pp, rua_retorno_embarque: e.target.value } : pp))}
                               placeholder="Ex: Rua das Palmeiras" className="campo-input" />
                           </Campo>
@@ -1678,7 +1678,7 @@ export default function AgendamentoPublico({
                         <p className="text-xs font-semibold uppercase tracking-wide mt-2" style={{ color: '#3C3489' }}>🏁 Desembarque (volta) <span className="normal-case font-normal text-gray-400">— pré-preenchido, edite se necessário</span></p>
                         <div style={{ display: 'grid', gridTemplateColumns: '70% 30%', gap: '8px' }}>
                           <Campo label="Rua / Logradouro">
-                            <input value={p.rua_retorno_desembarque}
+                            <input list="sugestoes-enderecos" value={p.rua_retorno_desembarque}
                               onChange={e => setPassageirosExtras(prev => prev.map((pp, i) => i === idx ? { ...pp, rua_retorno_desembarque: e.target.value } : pp))}
                               placeholder="Ex: Rua das Flores" className="campo-input" />
                           </Campo>
