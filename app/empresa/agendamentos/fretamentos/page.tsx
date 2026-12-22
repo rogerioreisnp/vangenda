@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { cabecalhoComLogin } from '@/lib/cabecalho-login'
 import { formatarTelefoneWhatsApp } from '@/lib/telefone'
 import ModalListaPassageirosPDF from '@/components/ModalListaPassageirosPDF'
 import ListaPassageirosFretamento from '@/components/ListaPassageirosFretamento'
@@ -2698,7 +2699,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
     try {
       const res = await fetch('/api/enviar-confirmacao-email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await cabecalhoComLogin(),
         body: JSON.stringify({
           email: c.email_solicitante,
           cliente_nome: c.cliente_nome,

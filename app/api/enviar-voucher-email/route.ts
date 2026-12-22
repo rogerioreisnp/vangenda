@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { exigirGestor } from '@/lib/exigir-gestor'
 
 /**
  * Envia o PDF do voucher pro cliente via email (Resend).
@@ -7,6 +8,9 @@ import { NextRequest, NextResponse } from 'next/server'
  */
 export async function POST(req: NextRequest) {
   try {
+    const negado = await exigirGestor(req)
+    if (negado) return negado
+
     const body = await req.json()
     const { email, cliente_nome, empresa_nome, numero, pdf_base64, documento } = body
 

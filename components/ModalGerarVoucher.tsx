@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { pdf } from '@react-pdf/renderer'
 import { VoucherPDF, type VoucherEmpresa, type VoucherCliente, type VoucherAtendimento } from './VoucherPDF'
 import { compartilharOuBaixarPdf } from '@/lib/baixar-pdf'
+import { cabecalhoComLogin } from '@/lib/cabecalho-login'
 
 type Props = {
   empresa: VoucherEmpresa
@@ -91,7 +92,7 @@ export default function ModalGerarVoucher({ empresa, cliente, atendimento, email
       })
       const resp = await fetch('/api/enviar-voucher-email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await cabecalhoComLogin(),
         body: JSON.stringify({
           email: emailCliente,
           cliente_nome: cliente.nome,

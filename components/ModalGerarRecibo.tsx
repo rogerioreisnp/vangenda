@@ -9,6 +9,7 @@ import { pdf } from '@react-pdf/renderer'
 import { ReciboPDF, type ReciboAtendimento, type ReciboReembolso } from './ReciboPDF'
 import type { VoucherEmpresa, VoucherCliente } from './VoucherPDF'
 import { compartilharOuBaixarPdf } from '@/lib/baixar-pdf'
+import { cabecalhoComLogin } from '@/lib/cabecalho-login'
 
 // Compartilhar como arquivo em vez de download evita o link blob aparecer
 // como texto no WhatsApp (Julimar 2026-12-03). So em navegador que suporta.
@@ -72,7 +73,7 @@ export default function ModalGerarRecibo({ empresa, cliente, atendimento, reembo
       })
       const resp = await fetch('/api/enviar-recibo-email', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await cabecalhoComLogin(),
         body: JSON.stringify({
           email: emailCliente,
           cliente_nome: cliente.nome,

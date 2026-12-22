@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { exigirGestor } from '@/lib/exigir-gestor'
 
 export async function POST(req: NextRequest) {
   try {
+    const negado = await exigirGestor(req)
+    if (negado) return negado
+
     const body = await req.json()
     const {
       email,
