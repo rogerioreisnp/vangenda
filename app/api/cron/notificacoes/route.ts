@@ -107,7 +107,7 @@ export async function GET(req: NextRequest) {
     .select(cols)
     .eq('data_prevista_pagamento', hoje)
     .neq('status_pagamento', 'recebido')
-    .neq('status', 'cancelada')
+    .not('status', 'in', '(cancelada,recusada)')
     .is('alerta_pagamento_enviado_em', null)
     .limit(500)
 
@@ -117,7 +117,7 @@ export async function GET(req: NextRequest) {
     .select(cols)
     .lt('data_prevista_pagamento', hoje)
     .neq('status_pagamento', 'recebido')
-    .neq('status', 'cancelada')
+    .not('status', 'in', '(cancelada,recusada)')
     .is('alerta_atraso_enviado_em', null)
     .limit(500)
 
@@ -132,7 +132,7 @@ export async function GET(req: NextRequest) {
     .select(`${cols}, data_hora, forma_pagamento`)
     .in('forma_pagamento', ['pix', 'dinheiro', 'cartao'])
     .neq('status_pagamento', 'recebido')
-    .neq('status', 'cancelada')
+    .not('status', 'in', '(cancelada,recusada)')
     .lt('data_hora', agoraDate.toISOString())
     .gte('data_hora', janela45dias)
     .is('alerta_pagamento_imediato_enviado_em', null)
