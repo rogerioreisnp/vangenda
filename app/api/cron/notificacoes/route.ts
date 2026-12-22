@@ -1,5 +1,6 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
+import { agendarLembreteCorrida } from '@/lib/lembrete'
 
 /**
  * Cron diario de alertas pro GESTOR (transfer). Roda 1x por dia.
@@ -41,6 +42,7 @@ import { NextRequest, NextResponse } from 'next/server'
 // essa rota depende de env vars do Supabase (ausentes/placeholder em build),
 // forcamos execucao dinamica — so roda quando o cron chama de verdade.
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
 const ONESIGNAL_URL = 'https://onesignal.com/api/v1/notifications'
 
@@ -76,6 +78,34 @@ async function enviarPush(gestorUserId: string, titulo: string, corpo: string, u
     }),
   })
   return await resp.json()
+}
+
+/** Agenda o lembrete do motorista nas corridas que entraram na janela de 30 dias. */
+async function agendarLembretesQueFaltam(supabase: SupabaseClient): Promise<number> {
+  try {
+    const { data, error } = await supabase
+      .from('corridas_empresa')
+      .select('id')
+      .in('status', ['pendente', 'confirmada'])
+      .not('motorista_id', 'is', null)
+      .is('onesignal_lembrete_id', null)
+      .gte('data_hora', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
+      .lte('data_hora', new Date(Date.now() + 31 * 24 * 60 * 60 * 1000).toISOString())
+      .order('data_hora')
+      .limit(200)
+    if (error) throw error
+
+    let agendados = 0
+    const ids = (data || []).map(c => c.id as string)
+    for (let i = 0; i < ids.length; i += 10) {
+      const lote = await Promise.allSettled(ids.slice(i, i + 10).map(id => agendarLembreteCorrida(supabase, id)))
+      agendados += lote.filter(r => r.status === 'fulfilled' && r.value.agendado).length
+    }
+    return agendados
+  } catch (e) {
+    console.error('[cron-notificacoes] lembretes:', e)
+    return 0
+  }
 }
 
 export async function GET(req: NextRequest) {
@@ -160,7 +190,7 @@ export async function GET(req: NextRequest) {
     ...(cnhVencendo || []).map((m: any) => m.empresa_id),
   ]))
   if (empresaIds.length === 0) {
-    return NextResponse.json({ ok: true, vencem_hoje: 0, vencidas: 0, pendentes_imediato: 0, cnh_vencendo: 0, msg: 'Nada a notificar' })
+    return NextResponse.json({ ok: true, vencem_hoje: 0, vencidas: 0, pendentes_imediato: 0, cnh_vencendo: 0, lembretes: await agendarLembretesQueFaltam(supabase), msg: 'Nada a notificar' })
   }
 
   const [{ data: gestores }, { data: empresasConfig }] = await Promise.all([
@@ -306,7 +336,10 @@ export async function GET(req: NextRequest) {
       .in('id', idsAlertaCnh)
   }
 
+  const lembretes = await agendarLembretesQueFaltam(supabase)
+
   console.log('[cron-notificacoes]', {
+    lembretes,
     vencem_hoje: idsAlertaPagamento.length,
     vencidas: idsAlertaAtraso.length,
     pendentes_imediato: idsAlertaImediato.length,
@@ -320,6 +353,7 @@ export async function GET(req: NextRequest) {
     vencidas: idsAlertaAtraso.length,
     pendentes_imediato: idsAlertaImediato.length,
     cnh_vencendo: idsAlertaCnh.length,
+    lembretes,
     detalhes: resultados,
   })
 }

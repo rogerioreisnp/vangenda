@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { cabecalhoComLogin } from '@/lib/cabecalho-login'
+import { agendarLembrete, apagarCorridaDoBanco } from '@/lib/lembrete-tela'
 import { formatarTelefoneWhatsApp } from '@/lib/telefone'
 import ModalListaPassageirosPDF from '@/components/ModalListaPassageirosPDF'
 import ListaPassageirosFretamento from '@/components/ListaPassageirosFretamento'
@@ -2122,6 +2123,7 @@ export default function AgendamentosPage() {
           setSalvando(false)
           return
         }
+        agendarLembrete(voltaIdEditando)
 
         // Se o motorista da volta e DIFERENTE do da ida e mudou, notifica ele.
         // Mesmo motorista pras duas pontas ja foi notificado na parte da ida
@@ -2276,19 +2278,6 @@ export default function AgendamentosPage() {
     }).catch(e => console.error('notificar-motorista falhou:', e))
   }
 
-  // Agenda/reagenda o lembrete pre-atendimento (X min antes, configurado em
-  // Configuracoes da empresa). Chamar SEMPRE que a corrida for criada ou
-  // editada — a rota cancela o lembrete antigo antes de criar o novo, entao
-  // mudanca de horario/motorista/cancelamento fica consistente sozinha.
-  // Fire-and-forget: lembrete e conveniencia, nao pode travar o salvar.
-  function agendarLembrete(corridaId: string) {
-    fetch('/api/agendar-lembrete', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ corrida_id: corridaId }),
-    }).catch(e => console.error('agendar-lembrete falhou:', e))
-  }
-
   // Atribui/troca motorista na ficha aberta, salvando na hora + notificando
   // o novo motorista via push. Fluxo: gestor abre ficha, muda motorista no
   // seletor inline, clica em Salvar sem precisar entrar em ✏️ Editar nem
@@ -2384,12 +2373,15 @@ export default function AgendamentosPage() {
       await supabase.from('corridas_empresa').update({ status: alvo }).eq('id', id)
     }
     setCorridas(prev => prev.map(c => ids.includes(c.id) ? { ...c, status: alvo } : c))
+    // Cancelar apagou o lembrete do motorista — reativar precisa refazer.
+    ids.forEach(id => agendarLembrete(id))
   }
 
   async function apagarCorrida(ids: string[]) {
     if (!confirm('Tem certeza que deseja apagar este agendamento?')) return
     for (const id of ids) {
-      await supabase.from('corridas_empresa').delete().eq('id', id)
+      const erroApagar = await apagarCorridaDoBanco(id)
+      if (erroApagar) { alert('Erro ao apagar: ' + erroApagar); return }
     }
     setCorridas(prev => prev.filter(c => !ids.includes(c.id)))
   }
@@ -2821,10 +2813,16 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
 
   async function marcarConfirmada(c: Corrida) {
     setConfirmandoFicha(true)
-    await supabase.from('corridas_empresa').update({ status: 'confirmada' }).eq('id', c.id)
-    setCorridas(prev => prev.map(x => x.id === c.id ? { ...x, status: 'confirmada' } : x))
-    setCorridaFicha(prev => prev ? { ...prev, status: 'confirmada' } : prev)
+    // Ida e volta: confirma tambem a volta que ainda estiver pendente, senao o
+    // motorista nao consegue inicia-la.
+    const ids = [c.id]
+    if (voltaDaFicha && voltaDaFicha.id !== c.id && voltaDaFicha.status === 'pendente') ids.push(voltaDaFicha.id)
+    const { error } = await supabase.from('corridas_empresa').update({ status: 'confirmada' }).in('id', ids)
     setConfirmandoFicha(false)
+    if (error) { alert('Erro ao confirmar: ' + error.message); return }
+    setCorridas(prev => prev.map(x => ids.includes(x.id) ? { ...x, status: 'confirmada' } : x))
+    setCorridaFicha(prev => prev && ids.includes(prev.id) ? { ...prev, status: 'confirmada' } : prev)
+    setVoltaDaFicha(prev => prev && ids.includes(prev.id) ? { ...prev, status: 'confirmada' } : prev)
   }
 
   async function marcarEmAndamento(c: Corrida, motoristaId: string, kmInicial: number | null) {
@@ -2858,6 +2856,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
   async function recusarFicha(c: Corrida) {
     setConfirmandoFicha(true)
     await supabase.from('corridas_empresa').update({ status: 'recusada' }).eq('id', c.id)
+    agendarLembrete(c.id)
     setCorridas(prev => prev.map(x => x.id === c.id ? { ...x, status: 'recusada' } : x))
     setConfirmandoFicha(false)
     setModalFichaAberto(false)
@@ -4229,7 +4228,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                             : 'Apagar definitivamente este agendamento? Os dados serão perdidos.'
                           if (!confirm(msg)) return
                           for (const id of idsAcao) {
-                            await supabase.from('corridas_empresa').delete().eq('id', id)
+                            const erroApagar = await apagarCorridaDoBanco(id)
+                            if (erroApagar) { alert('Erro ao apagar: ' + erroApagar); return }
                           }
                           setCorridas(prev => prev.filter(c => !idsAcao.includes(c.id)))
                           setModalFichaAberto(false)
@@ -4549,7 +4549,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                       <button
                         onClick={async () => {
                           if (!confirm('Apagar definitivamente a VOLTA? A ida continua salva separadamente. Os dados da volta serão perdidos.')) return
-                          await supabase.from('corridas_empresa').delete().eq('id', voltaDaFicha.id)
+                          const erroApagar = await apagarCorridaDoBanco(voltaDaFicha.id)
+                          if (erroApagar) { alert('Erro ao apagar: ' + erroApagar); return }
                           setCorridas(prev => prev.filter(c => c.id !== voltaDaFicha.id))
                           setVoltaDaFicha(null)
                         }}

@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { agendarLembrete, apagarCorridaDoBanco } from '@/lib/lembrete-tela'
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, startOfWeek, endOfWeek, isSameDay, isSameMonth, addMonths, subMonths, subDays } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import Link from 'next/link'
@@ -1156,6 +1157,7 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
     if (!confirm('Cancelar este agendamento?')) return
     if (p._source === 'corrida_empresa') {
       await supabase.from('corridas_empresa').update({ status: 'cancelada' }).eq('id', p.id)
+      agendarLembrete(p.id)
     } else {
       await supabase.from('agendamentos').update({ status: 'cancelado' }).eq('id', p.id)
     }
@@ -1165,7 +1167,8 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
   async function apagar() {
     if (!confirm('Tem certeza que deseja apagar este agendamento?')) return
     if (p._source === 'corrida_empresa') {
-      await supabase.from('corridas_empresa').delete().eq('id', p.id)
+      const erroApagar = await apagarCorridaDoBanco(p.id)
+      if (erroApagar) { alert('Erro ao apagar: ' + erroApagar); return }
     } else {
       await supabase.from('agendamentos').delete().eq('id', p.id)
     }
