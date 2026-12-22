@@ -49,6 +49,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Esta conta já tem uma empresa. Faça login para entrar.' }, { status: 409 })
     }
 
+    // Com a hora junto: só a data vencia à meia-noite de Londres, 21h da
+    // véspera em Brasília, e a pessoa perdia o último dia.
     const trialFim = new Date()
     trialFim.setDate(trialFim.getDate() + 10)
 
@@ -66,7 +68,7 @@ export async function POST(req: NextRequest) {
         plano:         'empresarial',
         status:        'trial',
         trial_inicio:  new Date().toISOString(),
-        trial_fim:     trialFim.toISOString().split('T')[0],
+        trial_fim:     trialFim.toISOString(),
       })
       .select('id')
       .single()

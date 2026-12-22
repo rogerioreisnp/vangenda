@@ -1,3 +1,4 @@
+import { botao, limpo, moldura, primeiroNome, umaLinha } from './email-base'
 import { formatarTelefoneWhatsApp } from './telefone'
 import { linkSuporte, URL_SISTEMA, WHATSAPP_SUPORTE_VISIVEL } from './suporte'
 
@@ -9,36 +10,11 @@ export type NovoCadastro = {
   tipoOperacao: string
 }
 
-// O que a pessoa digita no cadastro entra no HTML do e-mail.
-function limpo(texto: string): string {
-  return texto.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
-
-// Assunto de e-mail não pode ter quebra de linha.
-function umaLinha(texto: string): string {
-  return texto.replace(/\s+/g, ' ').trim().slice(0, 80)
-}
-
-function primeiroNome(nome: string): string {
-  return umaLinha(nome).split(' ')[0]
-}
-
-function botao(texto: string, href: string, fundo: string, cor: string): string {
-  return `<a href="${limpo(href)}" style="display:block;background:${fundo};color:${cor};text-decoration:none;text-align:center;font-weight:bold;font-size:16px;padding:14px 16px;border-radius:10px;margin:0 0 10px 0;">${texto}</a>`
-}
-
 export function emailBoasVindas(c: NovoCadastro): { assunto: string; html: string } {
   const segundoPasso = c.tipoOperacao === 'rota_fixa' ? 'Crie sua primeira rota' : 'Crie sua primeira corrida'
   const passos = ['Cadastre um motorista', segundoPasso, 'Crie seu link de agendamento e mande para os clientes']
   const ajuda = linkSuporte(`Olá, Rogério! Acabei de me cadastrar no RotaGenda. Minha empresa é ${umaLinha(c.nomeEmpresa)}.`)
-  const html = `<!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#f0f0ec;">
-<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;background:#ffffff;color:#1f2937;font-size:16px;line-height:1.5;">
-  <div style="background:#0F6E56;padding:24px;">
-    <p style="margin:0;color:#ffffff;font-size:22px;font-weight:bold;">RotaGenda</p>
-  </div>
-  <div style="padding:24px;">
-    <p style="margin:0 0 14px 0;">Olá, ${limpo(primeiroNome(c.nomeGestor))}!</p>
+  const html = moldura(`<p style="margin:0 0 14px 0;">Olá, ${limpo(primeiroNome(c.nomeGestor))}!</p>
     <p style="margin:0 0 14px 0;">Aqui é o Rogério, do RotaGenda. A conta da <strong>${limpo(umaLinha(c.nomeEmpresa))}</strong> está pronta, e você tem 10 dias para testar tudo de graça.</p>
     <p style="margin:0 0 20px 0;">Guarde este e-mail. Ele tem o link para entrar quando você quiser.</p>
     ${botao('Entrar no RotaGenda', URL_SISTEMA, '#0F6E56', '#ffffff')}
@@ -50,11 +26,7 @@ export function emailBoasVindas(c: NovoCadastro): { assunto: string; html: strin
     </ol>
     <p style="margin:0 0 14px 0;">Ficou com dúvida ou quer ajuda para configurar? Me chame no WhatsApp <strong>${WHATSAPP_SUPORTE_VISIVEL}</strong>.</p>
     ${botao('Falar com o Rogério no WhatsApp', ajuda, '#FFC629', '#04342C')}
-    <p style="margin:20px 0 0 0;">Um abraço,<br>Rogério</p>
-  </div>
-  <p style="margin:0;padding:16px 24px;font-size:12px;color:#6b7280;background:#f7f7f4;">Você recebeu este e-mail porque criou uma conta no RotaGenda. Se preferir, também pode responder por aqui mesmo.</p>
-</div>
-</body></html>`
+    <p style="margin:20px 0 0 0;">Um abraço,<br>Rogério</p>`, 'Você recebeu este e-mail porque criou uma conta no RotaGenda. Se preferir, também pode responder por aqui mesmo.')
   return { assunto: `${primeiroNome(c.nomeGestor)}, sua conta no RotaGenda está pronta`, html }
 }
 

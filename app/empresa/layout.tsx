@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import OneSignalInit from '@/components/OneSignalInit'
 import { pixelClicouAssinar } from '@/lib/pixel-meta'
+import { PLANOS_EMPRESA } from '@/lib/planos-empresa'
 
 // Slot "rotas/clientes" e contextual: rota_fixa ve "Rotas" (usa muito),
 // transfer ve "Clientes" (nao tem rotas fixas mas gerencia clientes PJ/PF).
@@ -270,18 +271,18 @@ const PLANOS_TRIAL = [
  {
     id: 'mensal' as const,
     nome: 'Mensal',
-    preco: 67.00,
+    preco: PLANOS_EMPRESA.mensal.preco,
     precoLabel: '/mês',
     subtitulo: 'Pague mês a mês, sem compromisso',
     destaque: false,
     badge: null as string | null,
     badgeStyle: undefined as { bg: string; text: string } | undefined,
-    kiwifyUrl: 'https://pay.kiwify.com.br/HEUJ19U',
+    kiwifyUrl: PLANOS_EMPRESA.mensal.kiwifyUrl,
   },
   {
     id: 'anual' as const,
     nome: 'Anual',
-    preco: 454.80,
+    preco: PLANOS_EMPRESA.anual.preco,
     precoLabel: '/ano',
     subtitulo: 'equivale a R$ 37,90/mês · economia de 43%',
     destaque: true,
@@ -289,18 +290,18 @@ const PLANOS_TRIAL = [
     // saiu: é afirmação de popularidade que não temos dado pra sustentar.
     badge: 'MELHOR CUSTO-BENEFÍCIO' as string | null,
     badgeStyle: { bg: '#FAC775', text: '#7C3E00' } as { bg: string; text: string } | undefined,
-    kiwifyUrl: 'https://pay.kiwify.com.br/Pz3p5tb',
+    kiwifyUrl: PLANOS_EMPRESA.anual.kiwifyUrl,
   },
   {
     id: 'semestral' as const,
     nome: 'Semestral',
-    preco: 299.40,
+    preco: PLANOS_EMPRESA.semestral.preco,
     precoLabel: '/semestre',
     subtitulo: 'equivale a R$ 49,90/mês · economia de 25%',
     destaque: false,
     badge: null as string | null,
     badgeStyle: undefined as { bg: string; text: string } | undefined,
-    kiwifyUrl: 'https://pay.kiwify.com.br/lV3FtsB',
+    kiwifyUrl: PLANOS_EMPRESA.semestral.kiwifyUrl,
   },
 ]
 
