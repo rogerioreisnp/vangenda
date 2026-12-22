@@ -35,14 +35,18 @@ function tipoIcon(t: string | null): string {
 export default async function DisponibilidadePage({ params }: { params: { slug: string } }) {
   const supabase = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    // Sem cache: a agenda muda a todo momento e a empresa pode ter sido
+    // criada depois de uma visita (a resposta vazia ficava guardada).
+    { global: { fetch: (url, opts) => fetch(url, { ...opts, cache: 'no-store' }) } }
   )
 
-  const { data: empresa } = await supabase
+  const { data: empresa, error: erroEmpresa } = await supabase
     .from('empresas')
     .select('id, nome, descricao, whatsapp_comercial, instagram, logo_url, tipo_operacao')
     .eq('slug', params.slug)
     .maybeSingle()
+  if (erroEmpresa) console.error('[disponibilidade] erro ao buscar empresa:', erroEmpresa.message)
 
   if (!empresa || empresa.tipo_operacao === 'rota_fixa') {
     return (
