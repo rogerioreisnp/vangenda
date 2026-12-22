@@ -203,7 +203,9 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
       empresa_id: empresa.id,
       cliente_nome: form.nome.trim(),
       cliente_telefone: form.telefone.trim(),
-      data_hora: `${form.data}T${form.horario}-03:00`,
+      // Horario nominal de Brasilia, sem fuso, igual ao resto do app (ver
+      // lib/data-hora.ts). Com -03:00 o painel mostrava 3h a mais.
+      data_hora: `${form.data}T${form.horario}:00`,
       origem: form.origem.trim(),
       destino: form.destino.trim(),
       numero_voo: form.numero_voo.trim() || null,
