@@ -2633,6 +2633,10 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
     const enderecoEmbarque = [c.rua, c.numero].filter(Boolean).join(', ')
     const bairroEmbarque = [c.bairro, c.municipio].filter(Boolean).join(' - ')
     if (enderecoEmbarque) msg += `\n${enderecoEmbarque}`
+    // Complemento (ex: "Residencial Andorinhas") — importante pra condominio
+    // dentro de outro condominio (Alexandre 2026-12-15: Alphaville tem varios
+    // condominios dentro e o motorista precisa saber qual).
+    if (c.complemento) msg += `\n🏠 ${c.complemento}`
     if (bairroEmbarque) msg += `\n${bairroEmbarque}`
     if (c.referencia) msg += `\n📌 ${c.referencia}`
 
@@ -2640,6 +2644,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
     const enderecoDesembarque = [c.rua_desembarque, c.numero_desembarque].filter(Boolean).join(', ')
     const bairroDesembarque = [c.bairro_desembarque, c.municipio_desembarque].filter(Boolean).join(' - ')
     if (enderecoDesembarque) msg += `\n${enderecoDesembarque}`
+    if (c.complemento_desembarque) msg += `\n🏠 ${c.complemento_desembarque}`
     if (bairroDesembarque) msg += `\n${bairroDesembarque}`
     if (c.referencia_desembarque) msg += `\n📌 ${c.referencia_desembarque}`
 
@@ -2677,8 +2682,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
         // Alexandre 2026-12-08: motorista precisa saber se recebe da empresa
         // ou se o cliente paga direto a parte dele (geralmente em dinheiro).
         msg += c.pagador_repasse === 'cliente'
-          ? `\n🤝 _Pago direto pelo cliente_`
-          : `\n🏢 _Pago por ${empresaNome || 'a empresa'}_`
+          ? `\n🤝 _Serviço pago pelo cliente_`
+          : `\n🏢 _Serviço pago pela ${empresaNome || 'empresa'}_`
       }
       if (msgMotoristaFinal.length > 0) msg += `\n\n${msgMotoristaFinal.join('\n')}`
     }
@@ -5747,12 +5752,16 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               <Campo label="Como será feito o repasse?">
                 <div className="grid grid-cols-2 gap-2">
                   {([
-                    { v: 'empresa', label: '🏢 Empresa paga' },
-                    { v: 'cliente', label: '🤝 Cliente paga direto' },
+                    // Rotulos pedidos pelo Alexandre (2026-12-15): os motoristas
+                    // dele estavam questionando no grupo quem paga o servico.
+                    // "Servico pago pela {empresa}" deixa explicito — melhor que
+                    // "Empresa paga" generico.
+                    { v: 'empresa', label: `🏢 Serviço pago pela ${empresaNome || 'empresa'}` },
+                    { v: 'cliente', label: '🤝 Serviço pago pelo cliente' },
                   ] as const).map(op => (
                     <button type="button" key={op.v}
                       onClick={() => setForm(f => ({ ...f, pagador_repasse: op.v }))}
-                      className="py-2 rounded-lg text-xs font-semibold border"
+                      className="py-2 px-2 rounded-lg text-xs font-semibold border leading-tight"
                       style={form.pagador_repasse === op.v
                         ? { background: '#0F6E56', color: '#fff', borderColor: '#0F6E56' }
                         : { background: '#fff', color: '#374151', borderColor: '#e5e7eb' }}>
@@ -5762,8 +5771,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 </div>
                 <p className="text-[10px] text-gray-400 mt-1">
                   {form.pagador_repasse === 'cliente'
-                    ? 'O motorista verá "Pago direto pelo cliente" no app — quem acerta com ele é o passageiro, geralmente em dinheiro ou Pix na hora.'
-                    : `O motorista verá "Pago por ${empresaNome || 'a empresa'}" no app — você repassa o valor depois que receber do cliente.`}
+                    ? 'O motorista verá "Serviço pago pelo cliente" no app — quem acerta com ele é o passageiro, geralmente em dinheiro ou Pix na hora.'
+                    : `O motorista verá "Serviço pago pela ${empresaNome || 'empresa'}" no app — você repassa o valor depois que receber do cliente.`}
                 </p>
               </Campo>
             )}
