@@ -105,15 +105,6 @@ export default function AgendarPage({ params }: { params: { slug: string } }) {
     }
   }, [rota, form.data])
 
-  // Encerra qualquer sessão de motorista ativa neste dispositivo.
-  // A página de agendamento é pública — sessões de motorista aqui causam
-  // o bug onde o cliente vê o painel de gestão ao instalar o app.
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) supabase.auth.signOut()
-    })
-  }, [])
-
   useEffect(() => {
     if (!motorista) return
     // Aponta para a rota de API que serve o manifest correto com
@@ -138,6 +129,14 @@ export default function AgendarPage({ params }: { params: { slug: string } }) {
   }, [motorista, params.slug])
 
   async function carregarMotorista() {
+    // Encerra qualquer sessão de motorista ativa neste dispositivo.
+    // A página de agendamento é pública — sessões de motorista aqui causam
+    // o bug onde o cliente vê o painel de gestão ao instalar o app.
+    // Vem antes das consultas: com login, só o próprio cadastro é legível.
+    // 'local' = sai só neste aparelho, sem derrubar o celular do motorista.
+    const { data: { session } } = await supabase.auth.getSession()
+    if (session) await supabase.auth.signOut({ scope: 'local' })
+
     const { data: mot, error: errMot } = await supabase
       .from('motoristas').select('id, nome, telefone, foto_url, dias_trabalho, capacidade_van, pagamento_obrigatorio, pix_chave, pix_tipo').eq('id', params.slug).single()
     if (errMot) console.error('Erro motorista:', errMot)
