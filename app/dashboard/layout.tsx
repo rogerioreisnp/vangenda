@@ -5,6 +5,8 @@ import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import OneSignalInit from '@/components/OneSignalInit'
+import MenuEmpresa from '@/components/MenuEmpresa'
+import { GestorRotaFixaContext } from '@/lib/gestor-rota-fixa'
 import { pixelClicouAssinar } from '@/lib/pixel-meta'
 
 const NAV_ITEMS_TODOS = [
@@ -70,6 +72,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [isEmpresaUser, setIsEmpresaUser] = useState(false)
   // isFuncionario = motorista de empresa (funcionario). Gestor e individual = false.
   const [isFuncionario, setIsFuncionario] = useState(false)
+  // Dono de empresa de rota fixa: usa a Agenda daqui, mas com o menu da empresa.
+  const [gestorRotaFixa, setGestorRotaFixa] = useState(false)
 
   useEffect(() => {
     verificarAcesso()
@@ -81,6 +85,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       router.replace('/dashboard')
     }
   }, [isFuncionario, pathname, router])
+
+  // O inicio do dono de rota fixa e o Painel da empresa, nao o do individual.
+  useEffect(() => {
+    if (gestorRotaFixa && pathname === '/dashboard') router.replace('/empresa')
+  }, [gestorRotaFixa, pathname, router])
 
   // Realtime só se aplica a motoristas individuais
   useEffect(() => {
@@ -228,9 +237,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       setIsEmpresaUser(true)
       const { data: empresa } = await supabase
         .from('empresas')
-        .select('status, trial_fim')
+        .select('status, trial_fim, tipo_operacao')
         .eq('id', gestor.empresa_id)
         .single()
+      setGestorRotaFixa(empresa?.tipo_operacao === 'rota_fixa')
       checarAcessoEmpresa(empresa)
       return
     }
@@ -309,9 +319,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       )}
 
       <main className={`flex-1 overflow-y-auto pb-20 ${statusAcesso === 'aviso' ? 'pt-8' : ''}`}>
-        {children}
+        <GestorRotaFixaContext.Provider value={gestorRotaFixa}>
+          {gestorRotaFixa && pathname === '/dashboard' ? null : children}
+        </GestorRotaFixaContext.Provider>
       </main>
 
+      {gestorRotaFixa ? <MenuEmpresa tipoOperacao="rota_fixa" /> : (
       <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 safe-area-bottom z-50">
         {(() => {
           const navItens = NAV_ITEMS_TODOS.filter(it => !(isFuncionario && it.ocultarFuncionario))
@@ -333,6 +346,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           )
         })()}
       </nav>
+      )}
     </div>
   )
 }

@@ -1,12 +1,13 @@
 'use client'
 import { useEffect, useState, Suspense } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import CaderninhoDigital from '@/components/CaderninhoDigital'
 import { format, startOfMonth, endOfMonth, subMonths, addMonths, subDays, startOfDay, endOfDay } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import ModalNovaEncomenda from '@/components/ModalNovaEncomenda'
 import { getMotoristaIdSalvar } from '@/lib/motorista-salvar'
+import { useGestorRotaFixa } from '@/lib/gestor-rota-fixa'
 import { planejarAjuste, type ItemCobranca } from '@/lib/ajuste-pagamento'
 
 type Despesa = {
@@ -132,7 +133,14 @@ function FinanceiroContent() {
   const [editandoReceita, setEditandoReceita] = useState<Receita | null>(null)
   const [editandoDespesa, setEditandoDespesa] = useState<Despesa | null>(null)
 
-  useEffect(() => { if (aba === 'geral') carregarDados() }, [filtro, mes, aba, dataInicioCustom, dataFimCustom])
+  // A visao geral daqui le as despesas do motorista individual. Para o dono de
+  // rota fixa ela mostrava despesa zerada: o certo e o Financeiro da empresa.
+  // Fiado e Encomendas continuam aqui, porque so existem nesta tela.
+  const router = useRouter()
+  const irParaEmpresa = useGestorRotaFixa() && aba === 'geral'
+  useEffect(() => { if (irParaEmpresa) router.replace('/empresa/financeiro') }, [irParaEmpresa, router])
+
+  useEffect(() => { if (aba === 'geral' && !irParaEmpresa) carregarDados() }, [filtro, mes, aba, dataInicioCustom, dataFimCustom, irParaEmpresa])
 
   function getPeriodo() {
     const hoje = new Date()
@@ -238,6 +246,8 @@ function FinanceiroContent() {
   const totalReceitas = totalReceitasManuais + totalReceitasAgendamentos + totalReceitasEncomendas
   const totalDespesas = despesas.reduce((s, d) => s + d.valor, 0)
   const lucro = totalReceitas - totalDespesas
+
+  if (irParaEmpresa) return null
 
   const despPorCategoria = categoriasDespesa.map(c => ({
     ...c,

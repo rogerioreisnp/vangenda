@@ -5,20 +5,9 @@ import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import OneSignalInit from '@/components/OneSignalInit'
+import MenuEmpresa from '@/components/MenuEmpresa'
 import { pixelClicouAssinar } from '@/lib/pixel-meta'
 import { PLANOS_EMPRESA } from '@/lib/planos-empresa'
-
-// Slot "rotas/clientes" e contextual: rota_fixa ve "Rotas" (usa muito),
-// transfer ve "Clientes" (nao tem rotas fixas mas gerencia clientes PJ/PF).
-// Trocamos no render pra manter o menu com 6 itens em ambos.
-const navItems = [
-  { href: '/empresa', label: 'Painel', emoji: '⌂' },
-  { href: '/empresa/agendamentos', label: 'Agendamentos', emoji: '📋' },
-  { href: '/empresa/motoristas', label: 'Motoristas', emoji: '🚗' },
-  { href: '/empresa/financeiro', label: 'Financeiro', emoji: '💰' },
-  { href: '/empresa/rotas', label: 'Rotas', emoji: '🛣️' },
-  { href: '/empresa/configuracoes', label: 'Config.', emoji: '⚙' },
-]
 
 // Os planos vendidos hoje sao Mensal, Semestral e Anual — mudam so o periodo
 // de cobranca, os recursos sao os mesmos. Os rotulos antigos (Starter/Pro/
@@ -230,33 +219,7 @@ export default function EmpresaLayout({ children }: { children: React.ReactNode 
         </div>
       )}
 
-      {/* Bottom navigation — 5 itens */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 safe-area-bottom z-50">
-        <div className="grid grid-cols-6 max-w-lg mx-auto">
-          {navItems.map((item) => {
-  // "Rotas" mantido pra AMBOS os tipos — transfer usa como templates de
-  // trecho com preco pre-configurado (Julimar cadastra "GRU -> Marriot
-  // R$220" e reutiliza em varios atendimentos). Clientes fica como
-  // atalho no home /empresa (nao no menu bottom por questao de espaco).
-  const href = item.href === '/empresa/agendamentos' && tipoOperacao !== 'rota_fixa'
-    ? '/empresa/agendamentos/fretamentos'
-    : item.href
-  const ativo = item.href === '/empresa/agendamentos'
-    ? pathname.startsWith('/empresa/agendamentos')
-    : pathname === item.href
-  return (
-    <Link key={item.href} href={href}
-      className="flex flex-col items-center py-2 pb-3 gap-0.5 transition-colors"
-      style={{ color: ativo ? '#0F6E56' : '#aaa' }}>
-      <span className="text-lg leading-none">{item.emoji}</span>
-      <span className="text-[9px] font-medium">
-        {item.href === '/empresa/agendamentos' && tipoOperacao !== 'rota_fixa' ? 'Corridas' : item.label}
-      </span>
-    </Link>
-  )
-})}
-        </div>
-      </nav>
+      <MenuEmpresa tipoOperacao={tipoOperacao} />
     </div>
   )
 }

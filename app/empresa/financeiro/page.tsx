@@ -1705,6 +1705,16 @@ function FinanceiroRotaFixa({ empresaId }: { empresaId: string }) {
             style={{ background: '#A32D2D', color: '#fff' }}>
             <span className="text-lg">🧾</span> + Despesa
           </button>
+          <Link href="/dashboard/financeiro?aba=fiado"
+            className="py-3 rounded-2xl text-sm font-semibold text-center border bg-white"
+            style={{ color: '#854F0B', borderColor: '#FAC775' }}>
+            🕐 Cobrar fiado
+          </Link>
+          <Link href="/dashboard/financeiro?aba=encomendas"
+            className="py-3 rounded-2xl text-sm font-semibold text-center border bg-white"
+            style={{ color: '#0F6E56', borderColor: '#9FE1CB' }}>
+            📦 Encomendas
+          </Link>
         </div>
 
         {loading ? (

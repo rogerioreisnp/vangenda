@@ -1,6 +1,7 @@
 'use client'
 import { cabecalhoComLogin } from '@/lib/cabecalho-login'
 import { useEffect, useState } from 'react'
+import ComoLigarAvisos from '@/components/ComoLigarAvisos'
 
 type Estado = 'checando' | 'ativo' | 'inativo' | 'bloqueado' | 'nao_suportado'
 
@@ -36,15 +37,12 @@ export default function NotificacoesStatusMotorista({ motoristaId }: { motorista
 
     if (Notification.permission === 'denied') {
       setEstado('bloqueado')
-      setDetalheTecnico(isIOS
-        ? 'Vá em Ajustes → Notificações → RotaGenda e permita.'
-        : 'Vá em Configurações do navegador → Notificações e permita para este site.')
       return
     }
 
     if (Notification.permission === 'default') {
       setEstado('inativo')
-      setDetalheTecnico('O navegador ainda não pediu permissão neste dispositivo. Toque em "Ativar" abaixo.')
+      setDetalheTecnico('Toque no botão verde e depois em "Permitir".')
       return
     }
 
@@ -61,12 +59,16 @@ export default function NotificacoesStatusMotorista({ motoristaId }: { motorista
       setDetalheTecnico('')
     } else {
       setEstado('inativo')
-      setDetalheTecnico('Permissão dada mas inscrição não completou. Toque em "Ativar" para tentar de novo.')
+      setDetalheTecnico('Quase lá. Toque no botão verde para terminar.')
     }
   }
 
   useEffect(() => {
     checarEstado()
+    // Voltou das configuracoes do celular: confere de novo sozinho.
+    const aoVoltar = () => { if (document.visibilityState === 'visible') checarEstado() }
+    document.addEventListener('visibilitychange', aoVoltar)
+    return () => document.removeEventListener('visibilitychange', aoVoltar)
   }, [])
 
   async function ativar() {
@@ -96,12 +98,12 @@ export default function NotificacoesStatusMotorista({ motoristaId }: { motorista
       })
       const data = await res.json()
       if (data?.recipients > 0 || data?.id) {
-        setMsgTeste('✅ Enviado. Deve chegar em alguns segundos. Se não chegar, veja o aviso acima.')
+        setMsgTeste('✅ Enviado. Deve chegar em alguns segundos. Se não chegar, fale com o suporte.')
       } else if (data?.errors) {
         const err = Array.isArray(data.errors) ? data.errors.join(' | ') : JSON.stringify(data.errors)
         setMsgTeste(`⚠️ OneSignal recusou: ${err}`)
       } else {
-        setMsgTeste('⚠️ Nenhum dispositivo inscrito. Toque em "Ativar" e tente de novo.')
+        setMsgTeste('⚠️ O teste não chegou neste aparelho. Feche o app, abra de novo e tente outra vez.')
       }
     } catch (e: any) {
       setMsgTeste(`Erro: ${e?.message || e}`)
@@ -115,7 +117,7 @@ export default function NotificacoesStatusMotorista({ motoristaId }: { motorista
       <div className="rounded-2xl p-4 border" style={{ background: '#E1F5EE', borderColor: '#9FE1CB' }}>
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold" style={{ color: '#085041' }}>🔔 Notificações ativas</p>
+            <p className="text-sm font-semibold" style={{ color: '#085041' }}>✅ Avisos ligados</p>
             <p className="text-xs mt-0.5" style={{ color: '#0F6E56' }}>
               Você vai receber um aviso quando o gestor te atribuir uma corrida.
             </p>
@@ -136,6 +138,8 @@ export default function NotificacoesStatusMotorista({ motoristaId }: { motorista
     ) : null
   }
 
+  if (estado === 'bloqueado') return <ComoLigarAvisos nome="RG Motorista" />
+
   const cores: Record<Estado, { bg: string; border: string; title: string; sub: string; btnBg: string; btnFg: string }> = {
     checando:      { bg: '#fff',     border: '#e5e7eb', title: '#374151', sub: '#6B7280', btnBg: '#0F6E56', btnFg: '#fff' },
     ativo:         { bg: '#E1F5EE', border: '#9FE1CB', title: '#085041', sub: '#0F6E56', btnBg: '#0F6E56', btnFg: '#fff' },
@@ -146,8 +150,7 @@ export default function NotificacoesStatusMotorista({ motoristaId }: { motorista
   const c = cores[estado]
 
   const titulo =
-    estado === 'inativo'       ? '🔔 Notificações desativadas' :
-    estado === 'bloqueado'     ? '🚫 Notificações bloqueadas'  :
+    estado === 'inativo'       ? '🔔 Falta só ligar os avisos' :
     estado === 'nao_suportado' ? '📲 Instale o app para receber avisos' :
                                  ''
 
@@ -166,17 +169,7 @@ export default function NotificacoesStatusMotorista({ motoristaId }: { motorista
             className="flex-1 py-2.5 rounded-xl text-sm font-semibold disabled:opacity-40"
             style={{ background: c.btnBg, color: c.btnFg }}
           >
-            {ativando ? 'Ativando…' : 'Ativar notificações'}
-          </button>
-        )}
-        {estado === 'inativo' && (
-          <button
-            onClick={enviarTeste}
-            disabled={enviandoTeste}
-            className="py-2.5 px-3 rounded-xl text-sm font-semibold border disabled:opacity-40"
-            style={{ background: '#fff', color: c.title, borderColor: c.border }}
-          >
-            {enviandoTeste ? 'Enviando…' : 'Enviar teste'}
+            {ativando ? 'Ligando…' : 'Ligar avisos'}
           </button>
         )}
       </div>
