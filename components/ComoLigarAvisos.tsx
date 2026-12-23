@@ -1,11 +1,13 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { jaInstalado, qualAparelho } from '@/lib/aparelho'
-import { linkSuporte } from '@/lib/suporte'
+import { linkSuporte, URL_SISTEMA } from '@/lib/suporte'
 
 // No Android com o app instalado, quem manda na permissao sao as configuracoes
 // do CELULAR, nao as do navegador. O aviso antigo mandava todo mundo ao
 // navegador e o cliente ficava rodando sem achar (caso Carlos, 2026-12-23).
+// Os passos nao podem depender do icone na tela inicial: em muitos Androids o
+// app fica so na lista de aplicativos, ou vira atalho do Chrome.
 function passosPara(nome: string): string[] {
   const aparelho = qualAparelho()
   if (aparelho === 'iphone') return [
@@ -14,9 +16,9 @@ function passosPara(nome: string): string[] {
     'Ligue "Permitir Notificações".',
   ]
   if (aparelho === 'android' && jaInstalado()) return [
-    'Na tela inicial do celular, segure o dedo no ícone do ' + nome + '.',
-    'Toque em "Informações do app" ou no "i".',
-    'Toque em Notificações e ligue a chave.',
+    'Abra as Configurações do celular e toque em Notificações.',
+    'Toque em "Notificações de apps" ou "Configurações do app".',
+    'Procure ' + nome + ' na lista e ligue a chave.',
   ]
   return [
     'Toque no desenho que fica ao lado do endereço do site, lá em cima.',
@@ -27,7 +29,11 @@ function passosPara(nome: string): string[] {
 
 export default function ComoLigarAvisos({ nome }: { nome: string }) {
   const [passos, setPassos] = useState<string[]>([])
-  useEffect(() => { setPassos(passosPara(nome)) }, [nome])
+  const [appNoAndroid, setAppNoAndroid] = useState(false)
+  useEffect(() => {
+    setPassos(passosPara(nome))
+    setAppNoAndroid(qualAparelho() === 'android' && jaInstalado())
+  }, [nome])
 
   return (
     <div className="rounded-2xl p-4 border bg-white" style={{ borderColor: '#FAC775' }}>
@@ -43,6 +49,14 @@ export default function ComoLigarAvisos({ nome }: { nome: string }) {
           </li>
         ))}
       </ol>
+
+      {/* Quando e atalho do Chrome, o app nao aparece na lista do celular. */}
+      {appNoAndroid && (
+        <p className="text-sm text-gray-600 mt-3 leading-snug">
+          <strong>Não achou o {nome} na lista?</strong> Abra {URL_SISTEMA.replace('https://', '')} no Chrome,
+          toque no desenho ao lado do endereço, depois em Permissões, e ligue as Notificações.
+        </p>
+      )}
 
       {/* Recarrega a pagina: so assim a inscricao do OneSignal e refeita. */}
       <button type="button" onClick={() => window.location.reload()}

@@ -35,7 +35,7 @@ function GuiaPage({ onFechar }: { onFechar: () => void }) {
 
         <p className="text-sm font-semibold text-gray-800 mb-1">1. Instale o RotaGenda no seu celular</p>
         <p className="text-sm text-gray-600 leading-relaxed mb-4">
-          Abra o site <strong>vangenda.vercel.app</strong> no navegador do seu celular. No Android, toque nos 3 pontinhos e selecione "Adicionar à tela inicial". No iPhone, toque no ícone de compartilhar e selecione "Adicionar à Tela de Início". Assim o RotaGenda fica como um app no seu celular!
+          Abra o site <strong>vangenda.vercel.app</strong> no navegador do seu celular. No Android, toque nos 3 pontinhos e selecione "Instalar" (não use "Criar atalho"). No iPhone, toque no ícone de compartilhar e selecione "Adicionar à Tela de Início". Assim o RotaGenda fica como um app no seu celular!
         </p>
 
         <p className="text-sm font-semibold text-gray-800 mb-1">2. Cadastre-se com seu e-mail</p>

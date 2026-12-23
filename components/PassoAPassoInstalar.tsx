@@ -23,7 +23,7 @@ const passosDe = (endereco: string, motorista: boolean): Record<Aparelho, Passo[
   android: [
     { desenho: <DesenhoEndereco />, titulo: 'Abra no Chrome', texto: `O endereço é ${endereco}` },
     { desenho: <DesenhoPontinhos />, titulo: 'Toque nos 3 pontinhos', texto: 'Ficam no canto de cima, do lado direito.' },
-    { desenho: <DesenhoOpcao texto="Adicionar à tela inicial" />, titulo: 'Toque em "Adicionar à tela inicial"', texto: 'Em alguns celulares aparece "Instalar app". Depois confirme em "Instalar".' },
+    { desenho: <DesenhoOpcao texto="Instalar" tamanho={10} />, titulo: 'Toque em "Instalar"', texto: 'Não use "Criar atalho". Se o seu celular só mostrar "Adicionar à tela inicial", toque nela e depois em "Instalar".' },
     { desenho: <DesenhoIcone motorista={motorista} />, titulo: 'Pronto! Abra pelo ícone', texto: motorista ? 'Na primeira vez, entre com o e-mail e a senha que a empresa te passou.' : 'Na primeira vez, entre com o e-mail e a senha do seu cadastro.' },
   ],
   iphone: [
@@ -104,7 +104,11 @@ export default function PassoAPassoInstalar({ motorista = false }: { motorista?:
         {instalado && (
           <div className="rounded-2xl p-4" style={{ background: '#E1F5EE', border: '1px solid #9FE1CB' }}>
             <p className="text-base font-bold" style={{ color: '#085041' }}>✓ O {nome} está instalado</p>
-            <p className="text-sm mt-1" style={{ color: '#0F6E56' }}>Procure o ícone verde na tela do celular.</p>
+            <p className="text-sm mt-1" style={{ color: '#0F6E56' }}>
+              {aparelho === 'android'
+                ? `Pode levar 1 minuto para o ícone aparecer. Não achou? Abra a lista de aplicativos, pesquise "${motorista ? 'RG Motorista' : 'RotaGenda'}", segure o dedo nele e coloque na tela inicial.`
+                : 'Procure o ícone verde na tela do celular.'}
+            </p>
           </div>
         )}
 
@@ -223,13 +227,13 @@ function DesenhoCompartilhar() {
   )
 }
 
-function DesenhoOpcao({ texto }: { texto: string }) {
+function DesenhoOpcao({ texto, tamanho = 6.4 }: { texto: string; tamanho?: number }) {
   return (
     <Quadro>
       <rect x="6" y="16" width="80" height="60" rx="7" fill="#fff" stroke="#9FE1CB" />
       <rect x="13" y="24" width="38" height="4" rx="2" fill="#D1D5DB" />
       <rect x="6" y="35" width="80" height="22" fill="#FFC629" />
-      <text x="46" y="48.4" fontSize="6.4" fontWeight="700" fill="#04342C" textAnchor="middle" fontFamily="Arial, sans-serif">{texto}</text>
+      <text x="46" y={46 + tamanho * 0.36} fontSize={tamanho} fontWeight="700" fill="#04342C" textAnchor="middle" fontFamily="Arial, sans-serif">{texto}</text>
       <rect x="13" y="65" width="30" height="4" rx="2" fill="#D1D5DB" />
     </Quadro>
   )

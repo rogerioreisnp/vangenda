@@ -68,7 +68,7 @@ export default function InstallBanner() {
           <span style={{ fontSize: '12px', opacity: 0.9 }}>
             {isIOS
               ? 'Toque em "Compartilhar" e depois em "Adicionar à Tela de Início"'
-              : 'Toque no menu (⋮) do navegador e escolha "Adicionar à tela inicial"'}
+              : 'Toque no menu (⋮) do navegador e escolha "Instalar" (não use "Criar atalho")'}
           </span>
         </div>
       </div>
