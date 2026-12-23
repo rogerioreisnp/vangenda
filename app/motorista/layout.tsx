@@ -72,7 +72,7 @@ export default function MotoristaLayout({ children }: { children: React.ReactNod
   }
 
   async function sair() {
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     router.push('/')
   }
 

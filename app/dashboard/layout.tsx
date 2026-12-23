@@ -470,7 +470,7 @@ function ContaConectada() {
 
   async function sair() {
     setSaindo(true)
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     router.replace('/')
   }
 

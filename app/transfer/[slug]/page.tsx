@@ -86,7 +86,7 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
   // vê o painel de gestão ao instalar o app.
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) supabase.auth.signOut()
+      if (session) supabase.auth.signOut({ scope: 'local' })
     })
   }, [])
 

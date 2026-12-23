@@ -1,7 +1,9 @@
 'use client'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import FotoPerfil from '@/components/FotoPerfil'
 import { format, addDays, subDays } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 
@@ -28,6 +30,11 @@ const TIPO_LABEL: Record<string, string> = {
 }
 
 export default function MotoristaHome() {
+  const router = useRouter()
+  // Menu do circulo de perfil: o "Sair" so existia no fim da aba Config.
+  const [menuPerfil, setMenuPerfil] = useState(false)
+  const [emailConta, setEmailConta] = useState('')
+  const [saindo, setSaindo] = useState(false)
   const [nome, setNome] = useState('')
   const [motEmpresaId, setMotEmpresaId] = useState<string | null>(null)
   const [hoje, setHoje] = useState<CorridaRes[]>([])
@@ -46,6 +53,7 @@ export default function MotoristaHome() {
   async function carregar() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return
+    setEmailConta(user.email || '')
 
     const { data: motEmp } = await supabase
       .from('motoristas_empresa')
@@ -106,19 +114,59 @@ export default function MotoristaHome() {
     setLoading(false)
   }
 
+  async function sair() {
+    setSaindo(true)
+    await supabase.auth.signOut({ scope: 'local' })
+    router.replace('/')
+  }
+
   const horaAgora = new Date().getHours()
   const saudacao = horaAgora < 12 ? 'Bom dia' : horaAgora < 18 ? 'Boa tarde' : 'Boa noite'
 
   return (
     <div className="pb-4">
       <div style={{ background: '#0F6E56' }} className="px-4 pt-12 pb-6">
-        <p style={{ color: '#9FE1CB' }} className="text-xs">{saudacao},</p>
-        <p style={{ color: '#E1F5EE' }} className="text-xl font-bold leading-tight">
-          {nome ? nome.split(' ')[0] : '...'}
-        </p>
-        <p style={{ color: '#9FE1CB' }} className="text-xs mt-0.5 capitalize">
-          {format(new Date(), "EEEE, dd 'de' MMMM", { locale: ptBR })}
-        </p>
+        <div className="flex justify-between items-start gap-3">
+          <div className="min-w-0">
+            <p style={{ color: '#9FE1CB' }} className="text-xs">{saudacao},</p>
+            <p style={{ color: '#E1F5EE' }} className="text-xl font-bold leading-tight">
+              {nome ? nome.split(' ')[0] : '...'}
+            </p>
+            <p style={{ color: '#9FE1CB' }} className="text-xs mt-0.5 capitalize">
+              {format(new Date(), "EEEE, dd 'de' MMMM", { locale: ptBR })}
+            </p>
+          </div>
+          <div className="relative flex-shrink-0">
+            <button type="button" onClick={() => setMenuPerfil(v => !v)}
+              aria-label="Abrir menu do perfil" aria-expanded={menuPerfil}
+              className="rounded-full block" style={{ border: '2px solid #5DCAA5', padding: 1 }}>
+              <FotoPerfil nome={nome} tamanho={36} />
+            </button>
+            {menuPerfil && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setMenuPerfil(false)} />
+                <div className="absolute right-0 mt-2 z-50 w-60 bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden">
+                  <div className="px-4 py-3 flex items-center gap-3 border-b border-gray-100">
+                    <FotoPerfil nome={nome} tamanho={40} />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-gray-800 truncate">{nome}</p>
+                      {emailConta && <p className="text-xs text-gray-400 truncate">{emailConta}</p>}
+                    </div>
+                  </div>
+                  <Link href="/motorista/configuracoes"
+                    className="block px-4 py-3 text-sm text-gray-700 active:bg-gray-50">
+                    👤 Meu perfil e configurações
+                  </Link>
+                  <button type="button" onClick={sair} disabled={saindo}
+                    className="w-full text-left px-4 py-3 text-sm font-semibold border-t border-gray-100 disabled:opacity-50"
+                    style={{ color: '#A32D2D' }}>
+                    {saindo ? 'Saindo...' : '↪ Sair da conta'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       </div>
 
       <div className="px-4 py-4 flex flex-col gap-3">

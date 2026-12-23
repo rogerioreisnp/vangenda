@@ -538,7 +538,7 @@ export default function ConfiguracoesPage() {
   }
 
   async function sair() {
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     router.push('/')
   }
 
