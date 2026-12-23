@@ -117,7 +117,7 @@ export default function MotoristaHome() {
   async function sair() {
     setSaindo(true)
     await supabase.auth.signOut({ scope: 'local' })
-    router.replace('/')
+    router.replace('/motorista')
   }
 
   const horaAgora = new Date().getHours()

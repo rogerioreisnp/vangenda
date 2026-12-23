@@ -1,0 +1,38 @@
+{
+  "id": "/motorista",
+  "name": "RotaGenda Motorista",
+  "short_name": "RG Motorista",
+  "description": "Agenda e corridas do motorista",
+  "start_url": "/motorista",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#04342C",
+  "theme_color": "#04342C",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon-motorista-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-motorista-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-motorista-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-motorista-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -275,7 +275,12 @@ export default function LoginPage() {
       </div>
 
       {/* CTA empresa */}
-      <div className="w-full max-w-sm mt-3">
+      <div className="w-full max-w-sm mt-3 flex flex-col gap-2">
+        <a href="/motorista"
+          className="flex items-center justify-center gap-2 py-3 rounded-2xl text-sm font-medium border transition-colors"
+          style={{ background: 'white', borderColor: '#e5e7eb', color: '#0F6E56' }}>
+          🚗 Sou motorista de uma empresa
+        </a>
         <a href="/empresa/registro"
           className="flex items-center justify-center gap-2 py-3 rounded-2xl text-sm font-medium border transition-colors"
           style={{ background: 'white', borderColor: '#e5e7eb', color: '#0F6E56' }}>
