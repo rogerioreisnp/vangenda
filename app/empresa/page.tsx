@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { format, startOfMonth, endOfMonth, subDays, addDays } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { supabase } from '@/lib/supabase'
+import { buscarReceitasRotaFixa, receitasPorData } from '@/lib/receitas-rota-fixa'
 import { formatarTelefoneWhatsApp } from '@/lib/telefone'
 import NotificacoesStatus from '@/components/NotificacoesStatus'
 import { PrimeirosPassos, PrecisaDeAjuda } from '@/components/AtendimentoPainel'
@@ -750,6 +751,7 @@ function CardMetrica({
 type AgRF = {
   id: string
   motorista_id: string
+  rota_id?: string | null
   nome_passageiro: string
   parada_origem: string
   parada_destino: string
@@ -810,7 +812,6 @@ function DashboardRotaFixa({
   const [loadingChart, setLoadingChart] = useState(false)
   const [modalPendentes, setModalPendentes] = useState(false)
   const [pendentes, setPendentes] = useState<AgRF[]>([])
-  const motUserIdsRef = useRef<string[]>([])
 
   const hora = new Date().getHours()
   const saudacao = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite'
@@ -827,7 +828,7 @@ function DashboardRotaFixa({
     const fimMes = format(endOfMonth(agora), 'yyyy-MM-dd')
     const diaHoje = agora.getDay()
 
-    const [{ data: mots }, { data: rotasData }, { data: cobMesData }] = await Promise.all([
+    const [{ data: mots }, { data: rotasData }, { data: cobMesData }, receitasDoMes] = await Promise.all([
       supabase.from('motoristas_empresa')
         .select('id, user_id, nome, veiculo, placa, status')
         .eq('empresa_id', empresaId).eq('status', 'ativo').order('nome'),
@@ -838,6 +839,7 @@ function DashboardRotaFixa({
         .select('tipo, valor')
         .eq('empresa_id', empresaId).in('tipo', ['receita', 'despesa'])
         .gte('data', inicioMes).lte('data', fimMes),
+      buscarReceitasRotaFixa(empresaId, inicioMes, fimMes),
     ])
 
     const motsAtivos = (mots ?? []) as MotEmpresa[]
@@ -852,9 +854,9 @@ function DashboardRotaFixa({
     const recCob = cob.filter((c: any) => c.tipo === 'receita').reduce((s: number, c: any) => s + Number(c.valor), 0)
     const despCob = cob.filter((c: any) => c.tipo === 'despesa').reduce((s: number, c: any) => s + Number(c.valor), 0)
     setDespesasMes(despCob)
+    setReceitaMes(recCob + receitasPorData(receitasDoMes).reduce((s, r) => s + r.valor, 0))
 
     const motoristasUserIds = motsAtivos.map(m => m.user_id).filter(Boolean) as string[]
-    motUserIdsRef.current = motoristasUserIds
     // Inclui o próprio gestor para que agendamentos criados por ele também apareçam
     const userIds = gestorUserId && !motoristasUserIds.includes(gestorUserId)
       ? [...motoristasUserIds, gestorUserId]
@@ -876,7 +878,6 @@ function DashboardRotaFixa({
     if (userIds.length === 0) {
       setPassageirosHoje(corrPub.length)
       setReceitaDia(corrPub.reduce((s, c) => s + Number(c.valor), 0))
-      setReceitaMes(recCob)
       setLoading(false)
       return
     }
@@ -886,10 +887,9 @@ function DashboardRotaFixa({
       { data: naoConfData },
       { data: fiadoData },
       { data: aReceberData },
-      { data: recMesData },
     ] = await Promise.all([
       supabase.from('agendamentos')
-        .select('id, motorista_id, nome_passageiro, parada_origem, parada_destino, turno, data_viagem, valor, forma_pagamento, status')
+        .select('id, motorista_id, rota_id, nome_passageiro, parada_origem, parada_destino, turno, data_viagem, valor, forma_pagamento, status')
         .in('motorista_id', userIds).eq('data_viagem', hojeStr).neq('status', 'cancelado'),
       supabase.from('agendamentos').select('id')
         .in('motorista_id', userIds).in('data_viagem', [hojeStr, amanhaStr]).eq('status', 'agendado'),
@@ -897,8 +897,6 @@ function DashboardRotaFixa({
         .in('motorista_id', userIds).eq('forma_pagamento', 'pendente').neq('status', 'cancelado').lt('data_viagem', hojeStr).order('data_viagem'),
       supabase.from('agendamentos').select('valor')
         .in('motorista_id', userIds).eq('forma_pagamento', 'pendente').neq('status', 'cancelado'),
-      supabase.from('agendamentos').select('valor')
-        .in('motorista_id', userIds).gte('data_viagem', inicioMes).lte('data_viagem', fimMes).neq('status', 'cancelado'),
     ])
 
     const hojeAgs = (agsHojeData ?? []) as AgRF[]
@@ -911,7 +909,6 @@ function DashboardRotaFixa({
     setNaoConfirmados(naoConfData?.length ?? 0)
     setFiadoVencido(fiadoData?.length ?? 0)
     setPendentes((fiadoData ?? []) as AgRF[])
-    setReceitaMes((recMesData ?? []).reduce((s, a) => s + Number(a.valor), 0) + recCob)
     setAReceber((aReceberData ?? []).reduce((s, a) => s + Number(a.valor), 0))
 
     setLoading(false)
@@ -920,7 +917,6 @@ function DashboardRotaFixa({
   async function carregarGrafico(periodo: 'semana' | 'mes' | 'ano') {
     setLoadingChart(true)
     const agora = new Date()
-    const userIds = motUserIdsRef.current
 
     let grupos: { inicio: string; fim: string; label: string }[] = []
 
@@ -965,23 +961,17 @@ function DashboardRotaFixa({
     const globalInicio = grupos[0].inicio
     const globalFim = grupos[grupos.length - 1].fim
 
-    const [cobsRes, agsRes] = await Promise.all([
+    const [cobsRes, receitas] = await Promise.all([
       supabase.from('cobrancas_empresa')
         .select('tipo, valor, data')
         .eq('empresa_id', empresaId)
         .in('tipo', ['receita', 'despesa'])
         .gte('data', globalInicio).lte('data', globalFim),
-      userIds.length > 0
-        ? supabase.from('agendamentos')
-            .select('valor, data_viagem')
-            .in('motorista_id', userIds)
-            .neq('status', 'cancelado')
-            .gte('data_viagem', globalInicio).lte('data_viagem', globalFim)
-        : { data: [] as { valor: number; data_viagem: string }[] },
+      buscarReceitasRotaFixa(empresaId, globalInicio, globalFim),
     ])
 
     const cobsList = (cobsRes.data ?? []) as { tipo: string; valor: number; data: string }[]
-    const agsList = (agsRes.data ?? []) as { valor: number; data_viagem: string }[]
+    const recList = receitasPorData(receitas)
 
     const dados: DiaSemanaRF[] = grupos.map(g => {
       const recCob = cobsList
@@ -990,9 +980,9 @@ function DashboardRotaFixa({
       const despCob = cobsList
         .filter(c => c.tipo === 'despesa' && c.data >= g.inicio && c.data <= g.fim)
         .reduce((s, c) => s + Number(c.valor), 0)
-      const recAgs = agsList
-        .filter(a => a.data_viagem >= g.inicio && a.data_viagem <= g.fim)
-        .reduce((s, a) => s + Number(a.valor), 0)
+      const recAgs = recList
+        .filter(r => r.data >= g.inicio && r.data <= g.fim)
+        .reduce((s, r) => s + r.valor, 0)
       return {
         data: g.inicio,
         receita: recCob + recAgs,
@@ -1023,11 +1013,16 @@ function DashboardRotaFixa({
   const mesLabel = format(new Date(), "MMMM 'de' yyyy", { locale: ptBR })
   const mesLabelCap = mesLabel.charAt(0).toUpperCase() + mesLabel.slice(1)
 
-  const agsHojePorUid = agsHoje.reduce<Record<string, AgRF[]>>((acc, ag) => {
-    if (!acc[ag.motorista_id]) acc[ag.motorista_id] = []
-    acc[ag.motorista_id].push(ag)
-    return acc
-  }, {})
+  // Passageiro pertence a ROTA em que foi agendado. Contar pelo motorista dava
+  // 0 na rota quando quem cadastrava era o gestor. So registro antigo, sem
+  // rota gravada, ainda cai no motorista — e so se ele tem uma unica rota no
+  // dia, pra nao contar o mesmo passageiro duas vezes.
+  function agsDaRota(rota: RotaRFPainel, uid: string | null) {
+    const unicaDoMotorista = rotasHoje.filter(r => r.motorista_id === rota.motorista_id).length === 1
+    return agsHoje.filter(a => a.rota_id
+      ? a.rota_id === rota.id
+      : !!uid && a.motorista_id === uid && unicaDoMotorista)
+  }
 
   const fmt = (v: number) =>
     `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
@@ -1160,7 +1155,7 @@ function DashboardRotaFixa({
               {rotasHoje.map(rota => {
                 const mot = rota.motorista_id ? motById[rota.motorista_id] : null
                 const uid = mot?.user_id ?? null
-                const agsRota = uid ? (agsHojePorUid[uid] ?? []) : []
+                const agsRota = agsDaRota(rota, uid)
                 const corrRota = corridasPubHoje.filter(c => c.rota_id === rota.id)
                 const totalPass = agsRota.length + corrRota.length
                 const recRota = agsRota.reduce((s, a) => s + Number(a.valor), 0) + corrRota.reduce((s, c) => s + Number(c.valor), 0)

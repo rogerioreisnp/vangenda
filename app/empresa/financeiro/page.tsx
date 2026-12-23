@@ -3,6 +3,7 @@ import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { buscarReceitasRotaFixa, type ReceitaAgendamento, type ReceitaEncomenda, type ReceitaCorridaRF } from '@/lib/receitas-rota-fixa'
 import { format, startOfMonth, endOfMonth, subDays, addDays, startOfDay, endOfDay, addMonths, subMonths } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import Link from 'next/link'
@@ -1511,39 +1512,6 @@ export default function FinanceiroPage() {
 
 // ─── FINANCEIRO ROTA FIXA ────────────────────────────────────────────────────
 
-type ReceitaAgendamento = {
-  id: string
-  valor: number
-  data_viagem: string
-  nome_passageiro: string | null
-  parada_origem: string | null
-  parada_destino: string | null
-  forma_pagamento: string | null
-}
-
-type ReceitaEncomenda = {
-  id: string
-  nome: string | null
-  valor: number
-  data_pago: string | null
-  criado_em: string
-  forma_pagamento: string | null
-}
-
-// Atendimentos que vivem em corridas_empresa e ate agora NAO entravam no
-// financeiro do rota fixa: fretamento, excursao e as reservas vindas do link
-// publico. O gestor via esse dinheiro na agenda mas nunca no caixa.
-type ReceitaCorridaRF = {
-  id: string
-  origem: string
-  destino: string
-  data_hora: string
-  valor: number
-  cliente_nome: string | null
-  tipo_servico: string | null
-  valor_repasse_motorista: number | null
-}
-
 function FinanceiroRotaFixa({ empresaId }: { empresaId: string }) {
   const [filtro, setFiltro] = useState<FiltroRF>('mes')
   const [mes, setMes] = useState(new Date())
@@ -1576,58 +1544,18 @@ function FinanceiroRotaFixa({ empresaId }: { empresaId: string }) {
     setLoading(true)
     const { inicio, fim } = getPeriodo()
 
-    // Pega os user_ids dos motoristas da empresa — precisamos deles pra buscar
-    // agendamentos/encomendas, ja que essas tabelas guardam motorista_id = user_id
-    // do funcionario, nao empresa_id. Nao filtramos por status pra nao perder
-    // historico de motorista que foi desativado depois.
-    const { data: mots } = await supabase
-      .from('motoristas_empresa')
-      .select('user_id')
-      .eq('empresa_id', empresaId)
-    const userIds = (mots ?? []).map(m => m.user_id).filter(Boolean) as string[]
-
-    const [{ data: cobrancas, error: errCobr }, { data: agends }, { data: encs }, { data: corrs, error: errCorr }] = await Promise.all([
+    const [{ data: cobrancas, error: errCobr }, receitas] = await Promise.all([
       supabase
         .from('cobrancas_empresa')
         .select('id, tipo, categoria, observacao, valor, data, created_at, quilometragem, forma_pagamento, cartao_banco, cartao_final')
         .eq('empresa_id', empresaId)
         .in('tipo', ['receita', 'despesa'])
         .order('created_at', { ascending: false }),
-      // Receitas automaticas: viagens realizadas pelos motoristas da empresa.
-      // Mesmo filtro do individual: exclui cancelado e nao conta fiado ainda-nao-pago.
-      userIds.length > 0
-        ? supabase
-            .from('agendamentos')
-            .select('id, valor, data_viagem, nome_passageiro, parada_origem, parada_destino, forma_pagamento')
-            .in('motorista_id', userIds)
-            .neq('status', 'cancelado')
-            .gte('data_viagem', inicio)
-            .lte('data_viagem', fim)
-            .or('forma_pagamento.neq.fiado,forma_pagamento.is.null,fiado_pago.eq.true')
-        : Promise.resolve({ data: [] as ReceitaAgendamento[] }),
-      // Encomendas pagas dos motoristas (mesmo padrao do individual)
-      userIds.length > 0
-        ? supabase
-            .from('encomendas')
-            .select('id, nome, valor, data_pago, criado_em, forma_pagamento')
-            .in('motorista_id', userIds)
-            .eq('pago', true)
-        : Promise.resolve({ data: [] as ReceitaEncomenda[] }),
-      // Fretamento/excursao criados pelo gestor + reservas do link publico.
-      // Ficavam de fora do caixa do rota fixa ate 2026-08-04 — o gestor via na
-      // agenda mas nao no financeiro, entao o lucro nascia incompleto.
-      supabase
-        .from('corridas_empresa')
-        .select('id, origem, destino, data_hora, valor, cliente_nome, tipo_servico, valor_repasse_motorista')
-        .eq('empresa_id', empresaId)
-        .neq('status', 'cancelada')
-        .gte('data_hora', `${inicio}T00:00:00`)
-        .lte('data_hora', `${fim}T23:59:59`)
-        .order('data_hora', { ascending: false }),
+      // Passageiros, encomendas pagas e reservas do link: mesma conta do Painel.
+      buscarReceitasRotaFixa(empresaId, inicio, fim),
     ])
 
     if (errCobr) console.error('[RF] Erro na query cobrancas:', errCobr.message)
-    if (errCorr) console.error('[RF] Erro na query corridas:', errCorr.message)
 
     const todos = (cobrancas as LancamentoEmpresa[]) ?? []
     const filtrados = todos
@@ -1641,14 +1569,9 @@ function FinanceiroRotaFixa({ empresaId }: { empresaId: string }) {
         return db.localeCompare(da)
       })
     setLancamentos(filtrados)
-    setReceitasAgendamentos((agends as ReceitaAgendamento[]) ?? [])
-    // Encomendas: filtro por data_pago (fallback criado_em) — igual o individual
-    const encsFiltradas = ((encs as ReceitaEncomenda[]) ?? []).filter(e => {
-      const d = e.data_pago ?? e.criado_em.slice(0, 10)
-      return d >= inicio && d <= fim
-    })
-    setReceitasEncomendas(encsFiltradas)
-    setReceitasCorridas((corrs as ReceitaCorridaRF[]) ?? [])
+    setReceitasAgendamentos(receitas.agendamentos)
+    setReceitasEncomendas(receitas.encomendas)
+    setReceitasCorridas(receitas.corridas)
     setLoading(false)
   }
 
