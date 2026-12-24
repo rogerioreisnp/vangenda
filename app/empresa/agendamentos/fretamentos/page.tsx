@@ -9,6 +9,7 @@ import { cabecalhoComLogin } from '@/lib/cabecalho-login'
 import { agendarLembrete, apagarCorridaDoBanco } from '@/lib/lembrete-tela'
 import { formatarTelefoneWhatsApp } from '@/lib/telefone'
 import ModalListaPassageirosPDF from '@/components/ModalListaPassageirosPDF'
+import AndamentoAtendimento from '@/components/AndamentoAtendimento'
 import ListaPassageirosFretamento from '@/components/ListaPassageirosFretamento'
 import { dataHoraBrasilia } from '@/lib/data-hora'
 import { agruparFavoritos } from '@/lib/favoritos'
@@ -131,6 +132,7 @@ type Corrida = {
   km_inicial: number | null
   km_final: number | null
   iniciado_em: string | null
+  embarcado_em: string | null
   finalizado_em: string | null
   // Excedentes (hora parada / hora extra / km excedente): condicoes da
   // contratacao + o que ja foi lancado no valor. Minutos informados pelo
@@ -741,7 +743,7 @@ function agruparPares(corridas: Corrida[]): CorridaAgrupada[] {
 // a query inicial de carregarDados usa e o useEffect de "buscar passado
 // sob demanda" tambem — e tem que ser o mesmo string em ambos pra os
 // registros baterem.
-const COLS_CORRIDAS = 'id, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra, paradas_atendimento, pagador_repasse'
+const COLS_CORRIDAS = 'id, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, embarcado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra, paradas_atendimento, pagador_repasse'
 
 export default function AgendamentosPage() {
   const searchParams = useSearchParams()
@@ -1257,6 +1259,56 @@ export default function AgendamentosPage() {
     return () => { ativo = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [empresaId, periodoPreset, filtroInicio, filtroFim, filtroData, verTodos, corridasInicioCarregado, loading])
+
+  // Traz sozinho o que o motorista marcou (iniciou, embarcou, finalizou...)
+  // a cada 30s e ao voltar para a tela. Só campos que ele muda: nada do que
+  // o gestor está digitando é tocado.
+  const corridasRef = useRef<Corrida[]>([])
+  corridasRef.current = corridas
+  const gravandoFicha = useRef(false)
+  gravandoFicha.current = confirmandoFicha
+  useEffect(() => {
+    if (!empresaId || loading || tipoOperacao === 'rota_fixa') return
+    let ativo = true
+    let buscando = false
+    async function atualizarAndamento() {
+      if (document.hidden || buscando || gravandoFicha.current) return
+      const agora = Date.now()
+      const distancia = (c: Corrida) => Math.abs(dataHoraBrasilia(c.data_hora).getTime() - agora)
+      const ids = corridasRef.current
+        .filter(c => c.status === 'em_andamento'
+          || ((c.status === 'confirmada' || c.status === 'pendente') && distancia(c) < 2 * 24 * 60 * 60 * 1000))
+        .sort((a, b) => distancia(a) - distancia(b))
+        .slice(0, 80)
+        .map(c => c.id)
+      if (ids.length === 0) return
+      buscando = true
+      const { data, error } = await supabase
+        .from('corridas_empresa')
+        .select('id, status, km_inicial, km_final, iniciado_em, embarcado_em, finalizado_em, motorista_visto_em, motorista_confirmado_em')
+        .in('id', ids)
+      buscando = false
+      if (!ativo || error || !data || gravandoFicha.current) return
+      const novos = new Map((data as any[]).map(d => [d.id as string, d]))
+      const juntar = (c: Corrida): Corrida => {
+        const n = novos.get(c.id)
+        return n && Object.keys(n).some(k => n[k] !== (c as any)[k]) ? { ...c, ...n } : c
+      }
+      setCorridas(prev => {
+        const lista = prev.map(juntar)
+        return lista.some((c, i) => c !== prev[i]) ? lista : prev
+      })
+      setCorridaFicha(prev => prev && juntar(prev))
+      setVoltaDaFicha(prev => prev && juntar(prev))
+    }
+    const relogio = setInterval(atualizarAndamento, 30000)
+    document.addEventListener('visibilitychange', atualizarAndamento)
+    return () => {
+      ativo = false
+      clearInterval(relogio)
+      document.removeEventListener('visibilitychange', atualizarAndamento)
+    }
+  }, [empresaId, loading, tipoOperacao])
 
   async function carregarDados() {
     const { data: { session } } = await supabase.auth.getSession()
@@ -4332,6 +4384,9 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   </div>
                 )
               })()}
+              {tipoOperacao !== 'rota_fixa' && (
+                <AndamentoAtendimento iniciado={corridaFicha.iniciado_em} embarcado={corridaFicha.embarcado_em} finalizado={corridaFicha.finalizado_em} />
+              )}
               {/* Quilometragem — transfer, diária, city tour. Sempre visível
                   nessas modalidades; conteúdo varia por status:
                     - confirmada: só mostra se já preenchido (edição via form)
@@ -5445,6 +5500,10 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                         💬 {v.status === 'em_andamento' ? 'Reenviar' : 'Enviar'} ficha ao cliente (volta)
                       </button>
                     </div>
+                  )}
+
+                  {tipoOperacao !== 'rota_fixa' && (
+                    <AndamentoAtendimento iniciado={v.iniciado_em} embarcado={v.embarcado_em} finalizado={v.finalizado_em} />
                   )}
 
                   {/* KM da volta se ja preenchido */}

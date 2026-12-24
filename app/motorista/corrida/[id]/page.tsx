@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { cabecalhoComLogin } from '@/lib/cabecalho-login'
 import { formatarTelefoneWhatsApp } from '@/lib/telefone'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -46,6 +47,8 @@ type Corrida = {
   km_final: number | null
   iniciado_em: string | null
   finalizado_em: string | null
+  // Toque em "Passageiro embarcou" — opcional, só transfer.
+  embarcado_em: string | null
   observacao_motorista: string | null
   anexo_motorista_url: string | null
   // Varios anexos (estacionamento + pedagio + ...). JSONB no banco; a tela
@@ -84,7 +87,7 @@ type Corrida = {
   // Nome da empresa contratante — resolvido pelo join `empresas(nome)`.
   // Alexandre 2026-12-08: no lugar de "Pago pela empresa" mostrar o nome
   // (AAJP Transportes, Alternativa Move, etc.) pra nao confundir o cliente.
-  empresas?: { nome: string | null } | null
+  empresas?: { nome: string | null; tipo_operacao: string | null } | null
   // Excedentes da contratacao (hora parada / hora extra). O motorista informa
   // os tempos; o gestor confere e lanca. Ver lib/excedentes.ts.
   excedentes: Excedentes | null
@@ -166,7 +169,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
 
     const { data } = await supabase
       .from('corridas_empresa')
-      .select('*, empresas(nome)')
+      .select('*, empresas(nome, tipo_operacao)')
       .eq('id', params.id)
       .maybeSingle()
     if (data) {
@@ -214,6 +217,35 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
     setC({ ...c, motorista_confirmado_em: agora })
   }
 
+  // Avisa o gestor no celular. Se falhar, o atendimento segue normal.
+  async function avisarGestor(etapa: 'iniciou' | 'embarcou' | 'finalizou') {
+    if (!c || c.empresas?.tipo_operacao === 'rota_fixa') return
+    try {
+      await fetch('/api/notificar-gestor', {
+        method: 'POST',
+        headers: await cabecalhoComLogin(),
+        body: JSON.stringify({ corrida_id: c.id, etapa }),
+        keepalive: true,
+      })
+    } catch (e) { console.error('[avisar gestor]', e) }
+  }
+
+  async function marcarEmbarque(embarcou: boolean) {
+    if (!c) return
+    setSalvando(true)
+    setErroAcao(null)
+    const quando = embarcou ? new Date().toISOString() : null
+    const { data, error } = await supabase.from('corridas_empresa')
+      .update({ embarcado_em: quando })
+      .eq('id', c.id)
+      .select('id')
+    setSalvando(false)
+    if (error) { setErroAcao(`Erro ao registrar o embarque: ${error.message}`); return }
+    if (!data || data.length === 0) { setErroAcao('Sem permissão pra registrar o embarque neste atendimento.'); return }
+    setC(prev => prev ? { ...prev, embarcado_em: quando } : prev)
+    if (embarcou) avisarGestor('embarcou')
+  }
+
   // Tratamento de erro sempre — sem isso, RLS bloqueando (motorista sem
   // policy pra UPDATE em corridas_empresa) fazia a UI fingir sucesso e o
   // banco não atualizava. Motorista via "Concluída" mas gestor via
@@ -236,6 +268,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
       return
     }
     setC({ ...c, status: 'em_andamento', km_inicial: km, iniciado_em: agora })
+    avisarGestor('iniciou')
   }
 
   async function finalizarCorrida() {
@@ -257,6 +290,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
       return
     }
     setC({ ...c, status: 'concluida', km_final: km, finalizado_em: agora })
+    avisarGestor('finalizou')
   }
 
   async function adicionarTrajeto() {
@@ -899,6 +933,26 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
           <div className="rounded-2xl px-4 py-3 border" style={{ background: '#FEF2F2', borderColor: '#FECACA' }}>
             <p className="text-xs" style={{ color: '#B91C1C' }}>⚠️ {erroAcao}</p>
           </div>
+        )}
+
+        {eDele && c.status === 'em_andamento' && c.empresas?.tipo_operacao !== 'rota_fixa' && (
+          c.embarcado_em ? (
+            <div className="rounded-2xl px-4 py-3 border flex items-center justify-between gap-3" style={{ background: '#E1F5EE', borderColor: '#9FE1CB' }}>
+              <p className="text-sm font-semibold" style={{ color: '#085041' }}>
+                ✓ Passageiro embarcou às {format(new Date(c.embarcado_em), 'HH:mm')}h
+              </p>
+              <button onClick={() => marcarEmbarque(false)} disabled={salvando}
+                className="text-xs underline py-2 px-1 disabled:opacity-40" style={{ color: '#085041' }}>
+                Desfazer
+              </button>
+            </div>
+          ) : (
+            <button onClick={() => marcarEmbarque(true)} disabled={salvando}
+              className="w-full py-3.5 rounded-2xl text-sm font-bold text-white disabled:opacity-40"
+              style={{ background: '#0F6E56' }}>
+              {salvando ? 'Salvando…' : '🧍 Passageiro embarcou'}
+            </button>
+          )
         )}
 
         {eDele && c.status === 'em_andamento' && (() => {

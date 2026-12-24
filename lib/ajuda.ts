@@ -218,6 +218,19 @@ export const DUVIDAS: Duvida[] = [
     link: { href: '/empresa/agendamentos/fretamentos', texto: 'Ir para Corridas' },
   },
   {
+    id: 'acompanhar-servico', tema: 'corridas', so: 'transfer',
+    pergunta: 'Como acompanho o serviço do motorista?',
+    busca: 'iniciou embarcou finalizou embarque passageiro status aviso andamento horario acompanhar',
+    passos: [
+      'No aplicativo, o motorista toca em "Iniciar atendimento", "Passageiro embarcou" e "Finalizar atendimento".',
+      'A cada toque, você recebe um aviso no celular.',
+      'Para ver os horários, abra a ficha do atendimento em Corridas.',
+      'Deixe a tela aberta: ela se atualiza sozinha em até 30 segundos.',
+    ],
+    dica: 'Para receber os avisos, eles precisam estar ligados no seu celular. O botão de embarque é opcional: sem ele o motorista também consegue finalizar.',
+    link: { href: '/empresa/agendamentos/fretamentos', texto: 'Ir para Corridas' },
+  },
+  {
     id: 'cancelar-corrida', tema: 'corridas', so: 'transfer',
     pergunta: 'Como cancelo ou apago uma corrida?',
     busca: 'excluir remover desmarcar reativar lixeira',
@@ -608,7 +621,7 @@ export const DUVIDAS: Duvida[] = [
 
 /** Dúvidas mais úteis em cada tela, na ordem. O primeiro trecho que casar vale. */
 const POR_TELA: [string, string[]][] = [
-  ['/empresa/agendamentos/fretamentos', ['nova-corrida', 'mandar-ficha', 'iniciar-finalizar', 'nao-acho-corrida', 'voucher', 'fretamento', 'agendar-passageiro', 'lista-passageiros']],
+  ['/empresa/agendamentos/fretamentos', ['nova-corrida', 'mandar-ficha', 'acompanhar-servico', 'iniciar-finalizar', 'nao-acho-corrida', 'voucher', 'fretamento', 'agendar-passageiro', 'lista-passageiros']],
   ['/empresa/agendamentos', ['agendar-passageiro', 'fretamento', 'encomenda', 'lista-passageiros']],
   ['/dashboard/agenda', ['agendar-passageiro', 'sem-rota-dia', 'lista-passageiros', 'editar-passageiro', 'encomenda']],
   ['/dashboard/financeiro', ['fiado', 'lancar-rf', 'encomenda']],
