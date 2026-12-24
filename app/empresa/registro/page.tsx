@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import Link from 'next/link'
+import { formatoDeEmail, sugerirEmail } from '@/lib/email-digitado'
 import { entrarNoAppSemPixel, pixelAbriuCadastro, pixelConcluiuCadastro } from '@/lib/pixel-meta'
 
 // Entrada direta no cadastro (2026-08-05). Antes, quem clicava "iniciar teste
@@ -38,6 +39,10 @@ export default function RegistroEmpresaPage() {
   const [loading, setLoading] = useState(false)
   const [erro, setErro] = useState('')
   const [erroTelefone, setErroTelefone] = useState('')
+  // Só reclama depois que a pessoa sai do campo, não a cada letra.
+  const [conferirEmail, setConferirEmail] = useState(false)
+  const [emailConfirmado, setEmailConfirmado] = useState('')
+  const sugestao = emailConfirmado === form.email ? null : sugerirEmail(form.email)
 
   useEffect(() => { pixelAbriuCadastro() }, [])
 
@@ -53,6 +58,8 @@ export default function RegistroEmpresaPage() {
     if (tel.length < 10)       { setErroTelefone('Informe um telefone com DDD (mínimo 10 dígitos)'); return }
     setErroTelefone('')
     if (!form.email.trim())       { setErro('E-mail é obrigatório'); return }
+    if (sugestao) { setConferirEmail(true); setErro('Confira o seu e-mail: parece que tem um erro de digitação.'); return }
+    if (!formatoDeEmail(form.email)) { setErro('Este e-mail não existe do jeito que foi escrito. Exemplo certo: nome@gmail.com'); return }
     if (form.senha.length < 6)    { setErro('A senha precisa ter pelo menos 6 caracteres'); return }
     if (form.senha !== form.confirmarSenha) { setErro('As senhas não coincidem'); return }
 
@@ -157,9 +164,28 @@ export default function RegistroEmpresaPage() {
           </Campo>
 
           <Campo label="E-mail (será o login) *">
-            <input value={form.email} onChange={set('email')} type="email"
-              placeholder="empresa@email.com" className="campo-input" />
+            <input value={form.email} type="email"
+              onChange={e => { set('email')(e); setConferirEmail(false) }}
+              onBlur={() => setConferirEmail(true)}
+              placeholder="empresa@email.com" className="campo-input"
+              style={conferirEmail && sugestao ? { borderColor: '#f59e0b' } : undefined} />
           </Campo>
+          {conferirEmail && sugestao && (
+            <div className="rounded-xl px-4 py-3 border flex flex-col gap-2" style={{ background: '#FFFBEB', borderColor: '#FDE68A' }}>
+              <p className="text-sm" style={{ color: '#92400E' }}>
+                ⚠️ Este e-mail parece errado. Você quis dizer este?{' '}
+                <strong className="block break-words mt-1">{sugestao}</strong>
+              </p>
+              <button type="button" onClick={() => { setForm(f => ({ ...f, email: sugestao })); setErro('') }}
+                className="w-full py-2.5 rounded-xl text-white text-sm font-semibold" style={{ background: '#1D9E75' }}>
+                Sim, corrigir
+              </button>
+              <button type="button" onClick={() => { setEmailConfirmado(form.email); setErro('') }}
+                className="text-xs underline py-1" style={{ color: '#92400E' }}>
+                Não, o que eu escrevi está certo
+              </button>
+            </div>
+          )}
 
           <Campo label="Senha *">
             <input value={form.senha} onChange={set('senha')} type="password"
