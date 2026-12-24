@@ -1,4 +1,5 @@
 'use client'
+import { textoLugares } from '@/lib/lugares'
 import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
@@ -1316,10 +1317,10 @@ export default function AgendamentosPage() {
 
   useEffect(() => {
     if (!empresaId || tipoOperacao === 'rota_fixa') return
-    supabase.from('veiculos_empresa').select('veiculo, cor, placa').eq('empresa_id', empresaId).order('veiculo')
+    supabase.from('veiculos_empresa').select('veiculo, cor, placa, capacidade').eq('empresa_id', empresaId).order('veiculo')
       .then(({ data, error }) => {
         if (error) { console.error('[frota]', error.message); return }
-        setFrota((data || []).map(v => [v.veiculo, v.cor, v.placa].filter(Boolean).join(' · ')))
+        setFrota((data || []).map(v => [v.veiculo, v.cor, v.placa, textoLugares(v.capacidade)].filter(Boolean).join(' · ')))
       })
   }, [empresaId, tipoOperacao])
 
@@ -3853,7 +3854,15 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
         for (const p of (c.passageiros_adicionais || [])) {
           if (p?.nome) passageiros.push(p.nome)
         }
-        const motInfo = motoristaInfo(c, c.motorista_id ?? '')
+        const motoristaDoc = (x: Corrida) => {
+          const m = x.motorista_id ? motoristaInfo(x, x.motorista_id) : null
+          if (!m) return null
+          return {
+            nome: m.nome,
+            telefone: m.telefone,
+            veiculo: x.veiculo_atribuido || [m.veiculo, m.cor, m.placa].filter(Boolean).join(' · ') || null,
+          }
+        }
         // Numero exibido: usa numero_reserva se existe (formato "AMES2025-1234")
         const num = c.numero_reserva ? String(c.numero_reserva) : c.id.slice(-5).toUpperCase()
         const { nome: nomeDoc, solicitante: solicitanteDoc } = nomeParaDocumento(cli, c.cliente_nome)
@@ -3877,9 +3886,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               data_hora_termino: c.data_hora_termino,
               numero_voo: c.numero_voo,
               passageiros_nomes: passageiros,
-              motorista_nome: motInfo?.nome ?? null,
-              motorista_veiculo: motInfo?.veiculo ?? null,
-              motorista_placa: motInfo?.placa ?? null,
+              motorista: motoristaDoc(c),
               observacoes: c.observacoes,
               descricao_servico: null,
               trajetos: (c.trajetos as any) || null,
@@ -3891,6 +3898,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 destino: voltaDaFicha.destino,
                 data_hora: voltaDaFicha.data_hora,
                 valor: Number(voltaDaFicha.valor) || 0,
+                motorista: motoristaDoc(voltaDaFicha),
                 excedentes: (voltaDaFicha.excedentes?.aplicado?.itens || []).map(i => ({ descricao: i.descricao, total: i.total })),
               } : null,
               reembolsos: (voucherAberto.reembolsos || []).map((r: any) => ({

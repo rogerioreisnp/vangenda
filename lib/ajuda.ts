@@ -146,9 +146,10 @@ export const DUVIDAS: Duvida[] = [
     busca: 'carro van onibus frota placa adicionar limite varios trocar veiculo freelancer',
     passos: [
       'No menu de baixo, toque em "Motoristas" e depois na aba "Veículos".',
-      'Escreva o nome do veículo, a placa e a cor.',
+      'Escreva o nome do veículo, a placa, a cor e quantos lugares ele tem.',
       'Toque em "+ Adicionar veículo". Não tem limite.',
       'Ao criar um atendimento, escolha o motorista e o veículo.',
+      'O voucher e a ficha enviada ao cliente já saem com o motorista, o veículo e os lugares.',
     ],
     dica: 'Para trocar o carro depois, abra a ficha do atendimento e escolha outro na parte do motorista.',
     link: { href: '/empresa/veiculos', texto: 'Ir para Veículos' },

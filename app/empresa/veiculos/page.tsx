@@ -4,9 +4,10 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import MarcaRotagenda from '@/components/MarcaRotagenda'
 import AbasMotoristasVeiculos from '@/components/AbasMotoristasVeiculos'
+import { textoLugares } from '@/lib/lugares'
 
-type Veiculo = { id: string; veiculo: string; placa: string | null; cor: string | null }
-const VAZIO = { veiculo: '', placa: '', cor: '' }
+type Veiculo = { id: string; veiculo: string; placa: string | null; cor: string | null; capacidade: number | null }
+const VAZIO = { veiculo: '', placa: '', cor: '', capacidade: '' }
 
 export default function VeiculosPage() {
   const [empresaId, setEmpresaId] = useState<string | null>(null)
@@ -32,7 +33,7 @@ export default function VeiculosPage() {
 
   async function carregar(eid: string) {
     const { data, error } = await supabase.from('veiculos_empresa')
-      .select('id, veiculo, placa, cor').eq('empresa_id', eid).order('veiculo')
+      .select('id, veiculo, placa, cor, capacidade').eq('empresa_id', eid).order('veiculo')
     if (error) { setErro('Não foi possível carregar os veículos: ' + error.message); return }
     setVeiculos(data || [])
   }
@@ -49,9 +50,13 @@ export default function VeiculosPage() {
     if (placa && veiculos.some(v => v.id !== editandoId && soPlaca(v.placa) === soPlaca(placa))) {
       setErro(`A placa ${placa} já está cadastrada.`); return
     }
+    const lugares = form.capacidade.trim() ? Number(form.capacidade) : null
+    if (lugares !== null && !(Number.isInteger(lugares) && lugares >= 1 && lugares <= 100)) {
+      setErro('Em lugares, coloque um número de 1 a 100.'); return
+    }
     setSalvando(true)
     setErro('')
-    const dados = { veiculo: form.veiculo.trim(), placa: placa || null, cor: form.cor.trim() || null }
+    const dados = { veiculo: form.veiculo.trim(), placa: placa || null, cor: form.cor.trim() || null, capacidade: lugares }
     const { data, error } = editandoId
       ? await supabase.from('veiculos_empresa').update(dados).eq('id', editandoId).select('id')
       : await supabase.from('veiculos_empresa').insert({ ...dados, empresa_id: empresaId }).select('id')
@@ -83,7 +88,7 @@ export default function VeiculosPage() {
     <label className="block">
       <span className="text-xs font-medium text-gray-600">{rotulo}</span>
       <input value={form[chave]} onChange={e => setForm(f => ({ ...f, [chave]: e.target.value }))}
-        placeholder={exemplo}
+        placeholder={exemplo} inputMode={chave === 'capacidade' ? 'numeric' : undefined}
         className="w-full mt-1 px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-base text-gray-800 outline-none focus:border-[#1D9E75]" />
     </label>
   )
@@ -114,6 +119,7 @@ export default function VeiculosPage() {
             {campo('Placa', 'placa', 'ABC1D23')}
             {campo('Cor', 'cor', 'Branca')}
           </div>
+          {campo('Quantos lugares (passageiros)', 'capacidade', 'Ex: 15')}
           {erro && <p className="text-sm" style={{ color: '#B91C1C' }}>⚠️ {erro}</p>}
           {salvo && <p className="text-sm font-semibold" style={{ color: '#0F6E56' }}>{salvo}</p>}
           <button type="submit" disabled={salvando}
@@ -130,10 +136,10 @@ export default function VeiculosPage() {
           <div key={v.id} className="bg-white rounded-2xl p-4 border border-gray-100 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-gray-800 break-words">{v.veiculo}</p>
-              {(v.placa || v.cor) && <p className="text-xs text-gray-500 mt-0.5">{[v.cor, v.placa].filter(Boolean).join(' · ')}</p>}
+              {(v.placa || v.cor || v.capacidade) && <p className="text-xs text-gray-500 mt-0.5">{[v.cor, v.placa, textoLugares(v.capacidade)].filter(Boolean).join(' · ')}</p>}
             </div>
             <div className="flex gap-2 flex-shrink-0">
-              <button onClick={() => { setEditandoId(v.id); setForm({ veiculo: v.veiculo, placa: v.placa || '', cor: v.cor || '' }); setErro(''); setSalvo(''); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+              <button onClick={() => { setEditandoId(v.id); setForm({ veiculo: v.veiculo, placa: v.placa || '', cor: v.cor || '', capacidade: v.capacidade ? String(v.capacidade) : '' }); setErro(''); setSalvo(''); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
                 className="px-3 py-2 rounded-lg text-xs font-medium" style={{ background: '#E1F5EE', color: '#0F6E56' }}>Editar</button>
               <button onClick={() => excluir(v)}
                 className="px-3 py-2 rounded-lg text-xs font-medium" style={{ background: '#FCEBEB', color: '#A32D2D' }}>Excluir</button>

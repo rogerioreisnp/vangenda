@@ -59,6 +59,9 @@ export type VoucherCliente = {
   endereco_linha?: string | null   // ex: "Hotel Intercity Pamplona 83, São Paulo -SP"
 }
 
+// `veiculo` ja vem pronto: "Van · Branca · ABC1D23 · 15 lugares".
+export type VoucherMotorista = { nome: string; telefone?: string | null; veiculo?: string | null }
+
 export type VoucherAtendimento = {
   numero: string | null            // formato exibido, ex: "123-2026"
   tipo_servico?: string | null     // transfer | diaria | city_tour
@@ -69,9 +72,7 @@ export type VoucherAtendimento = {
   data_hora_termino?: string | null
   numero_voo?: string | null
   passageiros_nomes?: string[]     // opcional (P1 + adicionais)
-  motorista_nome?: string | null
-  motorista_veiculo?: string | null
-  motorista_placa?: string | null
+  motorista?: VoucherMotorista | null
   observacoes?: string | null
   descricao_servico?: string | null // narrativa longa (ex: "Me pegar no hotel...")
   trajetos?: { origem?: string | null; destino?: string | null }[] | null
@@ -88,7 +89,7 @@ export type VoucherAtendimento = {
   // Corridas ida-volta sao gravadas como 2 linhas separadas em
   // corridas_empresa. Quando presente, o voucher mostra a volta tambem
   // (antes so gerava o voucher da ida, mesmo pra reservas ida-volta).
-  volta?: { origem: string; destino: string; data_hora: string; valor?: number | null; excedentes?: { descricao: string; total: number }[] | null } | null
+  volta?: { origem: string; destino: string; data_hora: string; valor?: number | null; motorista?: VoucherMotorista | null; excedentes?: { descricao: string; total: number }[] | null } | null
   // Despesas reembolsaveis vinculadas ao atendimento (estacionamento,
   // pedagio...). Entram como linhas de cobranca e somam no total — caso
   // Julimar 2026-09-16: lancou estacionamento "reembolso a cobrar" e ele
@@ -195,6 +196,14 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
   const paradas = normalizarParadas(atendimento.paradas)
   const volta = atendimento.volta
   const valorVolta = volta?.valor ?? 0
+  // Motorista e veiculo: so no voucher. Ida e volta iguais viram uma linha so.
+  const motIda = ehNota ? null : atendimento.motorista
+  const motVolta = ehNota ? null : volta?.motorista
+  const mesmoMot = JSON.stringify(motIda ?? null) === JSON.stringify(motVolta ?? null)
+  const motoristas = [
+    { trecho: volta && !mesmoMot ? 'Ida' : '', m: motIda },
+    { trecho: 'Volta', m: mesmoMot ? null : motVolta },
+  ].filter(x => x.m?.nome)
   const reembolsos = (atendimento.reembolsos || []).filter(r => Number(r.valor) > 0)
   const totalReembolsos = reembolsos.reduce((s, r) => s + Number(r.valor), 0)
   const valorTotal = atendimento.valor + valorVolta + totalReembolsos
@@ -282,6 +291,22 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
                 </View>
               )
             })}
+          </View>
+        )}
+
+        {/* Motorista e veiculo */}
+        {motoristas.length > 0 && (
+          <View wrap={false}>
+            <View style={s.faixa}><Text style={s.faixaTitulo}>Motorista e veículo</Text></View>
+            <View style={s.bloco2col}>
+              {motoristas.map(({ trecho, m }) => (
+                <View key={trecho} style={s.coluna}>
+                  <Text style={s.label}>{trecho ? `${trecho}: ` : ''}{m!.nome}</Text>
+                  {m!.telefone && <Text style={s.valor}>Celular: {m!.telefone}</Text>}
+                  {m!.veiculo && <Text style={s.valor}>Veículo: {m!.veiculo}</Text>}
+                </View>
+              ))}
+            </View>
           </View>
         )}
 
