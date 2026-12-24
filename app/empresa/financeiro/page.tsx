@@ -2094,7 +2094,7 @@ function FormLancamentoEmpresa({
   const [form, setForm] = useState({
     categoria:     lancamento?.categoria  ?? categorias[0].value,
     observacao:    lancamento?.observacao ?? '',
-    valor:         lancamento?.valor != null ? String(lancamento.valor) : '',
+    valor:         paraCampo(lancamento?.valor),
     data:          lancamento?.data ?? format(new Date(), 'yyyy-MM-dd'),
     quilometragem: lancamento?.quilometragem != null ? String(lancamento.quilometragem) : '',
     forma_pagamento: lancamento?.forma_pagamento ?? 'pix',
@@ -2106,8 +2106,11 @@ function FormLancamentoEmpresa({
 
   async function salvar() {
     if (!form.valor) { setErro('Informe o valor'); return }
-    const valor = parseFloat(form.valor)
-    if (isNaN(valor) || valor <= 0) { setErro('Valor inválido'); return }
+    const valor = lerValor(form.valor)
+    if (isNaN(valor) || valor <= 0) { setErro('Valor inválido. Exemplo: 1.200,00'); return }
+    const km = tipo === 'despesa' && CATS_COM_KM.includes(form.categoria) && form.quilometragem.trim()
+      ? Math.round(lerNumero(form.quilometragem)) : null
+    if (km !== null && isNaN(km)) { setErro('Quilometragem inválida. Exemplo: 125.000'); return }
     setSaving(true); setErro('')
 
     const catLabel = categorias.find(c => c.value === form.categoria)?.label ?? form.categoria
@@ -2120,9 +2123,7 @@ function FormLancamentoEmpresa({
       data:          form.data,
       cliente_nome:  tipo === 'receita' ? 'Receita' : 'Despesa',
       descricao:     catLabel,
-      quilometragem: tipo === 'despesa' && CATS_COM_KM.includes(form.categoria) && form.quilometragem
-        ? parseInt(form.quilometragem)
-        : null,
+      quilometragem: km,
       forma_pagamento: tipo === 'despesa' ? form.forma_pagamento : null,
       cartao_banco: (tipo === 'despesa' && form.forma_pagamento === 'cartao') ? (form.cartao_banco.trim() || null) : null,
       cartao_final: (tipo === 'despesa' && form.forma_pagamento === 'cartao') ? (form.cartao_final.trim() || null) : null,
@@ -2183,7 +2184,7 @@ function FormLancamentoEmpresa({
             <p className="text-xs font-medium text-gray-500 mb-1">Quilometragem (km) — opcional</p>
             <input value={form.quilometragem}
               onChange={e => setForm(f => ({ ...f, quilometragem: e.target.value }))}
-              type="number" min={0} placeholder="Ex: 125000"
+              type="text" inputMode="decimal" placeholder="Ex: 125.000"
               className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
           </div>
         )}
@@ -2226,10 +2227,7 @@ function FormLancamentoEmpresa({
 
         <div>
           <p className="text-xs font-medium text-gray-500 mb-1">Valor (R$)</p>
-          <input value={form.valor}
-            onChange={e => setForm(f => ({ ...f, valor: e.target.value }))}
-            type="number" placeholder="0,00"
-            className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
+          <CampoValor value={form.valor} onChange={v => setForm(f => ({ ...f, valor: v }))} />
         </div>
 
         <div>

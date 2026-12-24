@@ -3060,7 +3060,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
       rota_empresa_id: '',
       embarque: ag.parada_origem,
       desembarque: ag.parada_destino,
-      valor: String(ag.valor),
+      valor: paraCampo(ag.valor),
       nome_passageiro: ag.nome_passageiro,
       telefone_passageiro: ag.telefone_passageiro || '',
       data_viagem: ag.data_viagem,
@@ -3112,8 +3112,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
     if (!agEditando && !formAg.rota_empresa_id) { setErroAg('Selecione uma rota'); return }
     if (!formAg.embarque || !formAg.desembarque) { setErroAg('Selecione embarque e desembarque'); return }
     if (!formAg.data_viagem) { setErroAg('Data da viagem é obrigatória'); return }
-    const valor = parseFloat(formAg.valor)
-    if (isNaN(valor) || valor < 0) { setErroAg('Valor inválido'); return }
+    const valor = lerValor(formAg.valor)
+    if (isNaN(valor) || valor < 0) { setErroAg('Valor inválido. Exemplo: 1.200,00'); return }
     if (!formAg.motorista_empresa_id) { setErroAg('Selecione um motorista'); return }
 
     const motorista = motoristasOpcoes.find(m => m.id === formAg.motorista_empresa_id)
@@ -7374,7 +7374,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                       const trecho = trechosRF.find(t => t.nome === `${formAg.embarque} → ${des}`)
                       if (trecho) {
                         setValorTrechoRF(Number(trecho.preco))
-                        setFormAg(f => ({ ...f, desembarque: des, valor: String(trecho.preco) }))
+                        setFormAg(f => ({ ...f, desembarque: des, valor: paraCampo(trecho.preco) }))
                       } else {
                         setValorTrechoRF(null)
                         setFormAg(f => ({ ...f, desembarque: des }))
@@ -7410,13 +7410,11 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
             )}
 
             <Campo label="Valor (R$) *">
-              <input type="number" step="0.01" min={0}
-                value={formAg.valor}
-                onChange={e => {
-                  setFormAg(f => ({ ...f, valor: e.target.value }))
+              <CampoValor value={formAg.valor}
+                onChange={v => {
+                  setFormAg(f => ({ ...f, valor: v }))
                   setValorTrechoRF(null)
-                }}
-                placeholder="0,00" className="campo-input" />
+                }} />
             </Campo>
 
             <Campo label="Nome do passageiro *">

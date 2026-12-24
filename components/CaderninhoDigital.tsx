@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { lerValor, paraCampo } from '@/lib/valor'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { getMotoristaIdSalvar } from '@/lib/motorista-salvar'
@@ -104,8 +105,8 @@ function ListaClientes({
 
   async function salvarNovaDivida() {
     if (!form.nome.trim() || !form.descricao.trim()) { setErro('Preencha nome e descrição.'); return }
-    const valor = parseFloat(form.valor.replace(',', '.'))
-    if (isNaN(valor) || valor <= 0) { setErro('Informe um valor válido.'); return }
+    const valor = lerValor(form.valor)
+    if (isNaN(valor) || valor <= 0) { setErro('Informe um valor válido. Exemplo: 1.200,00'); return }
     setSaving(true); setErro('')
 
     const { data: { user } } = await supabase.auth.getUser()
@@ -308,8 +309,8 @@ function ExtratoCliente({
 
   async function adicionarDivida() {
     if (!form.descricao.trim()) { setErro('Informe a descrição.'); return }
-    const valor = parseFloat(form.valor.replace(',', '.'))
-    if (isNaN(valor) || valor <= 0) { setErro('Informe um valor válido.'); return }
+    const valor = lerValor(form.valor)
+    if (isNaN(valor) || valor <= 0) { setErro('Informe um valor válido. Exemplo: 1.200,00'); return }
     setSaving(true); setErro('')
 
     const { data: { user } } = await supabase.auth.getUser()
@@ -333,8 +334,8 @@ function ExtratoCliente({
   }
 
   async function darBaixa() {
-    const valor = parseFloat(form.valor.replace(',', '.'))
-    if (isNaN(valor) || valor <= 0) { setErro('Informe um valor válido.'); return }
+    const valor = lerValor(form.valor)
+    if (isNaN(valor) || valor <= 0) { setErro('Informe um valor válido. Exemplo: 1.200,00'); return }
     if (valor > saldo + 0.01) { setErro(`Valor maior que o saldo (R$ ${brl(saldo)}).`); return }
     setSaving(true); setErro('')
 
@@ -376,8 +377,8 @@ function ExtratoCliente({
   async function editarMov() {
     if (!movEditando) return
     if (!form.descricao.trim()) { setErro('Informe a descrição.'); return }
-    const valor = parseFloat(form.valor.replace(',', '.'))
-    if (isNaN(valor) || valor <= 0) { setErro('Informe um valor válido.'); return }
+    const valor = lerValor(form.valor)
+    if (isNaN(valor) || valor <= 0) { setErro('Informe um valor válido. Exemplo: 1.200,00'); return }
     setSaving(true); setErro('')
 
     const { error } = await supabase
@@ -503,7 +504,7 @@ function ExtratoCliente({
                     {isDivida ? '+' : '−'} R$ {brl(m.valor)}
                   </p>
                   <button
-                    onClick={() => { setMovEditando(m); setForm({ descricao: m.descricao || '', valor: String(m.valor) }); setErro('') }}
+                    onClick={() => { setMovEditando(m); setForm({ descricao: m.descricao || '', valor: paraCampo(m.valor) }); setErro('') }}
                     className="w-7 h-7 rounded-lg flex-shrink-0 flex items-center justify-center active:opacity-60"
                     style={{ background: 'rgba(255,255,255,0.07)', color: 'rgba(255,255,255,0.5)' }}>
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

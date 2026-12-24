@@ -1,6 +1,8 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { lerValor, paraCampo } from '@/lib/valor'
+import CampoValor from '@/components/CampoValor'
 import { agendarLembrete, apagarCorridaDoBanco } from '@/lib/lembrete-tela'
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, startOfWeek, endOfWeek, isSameDay, isSameMonth, addMonths, subMonths, subDays } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -1197,7 +1199,7 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
     parada_origem: p.parada_origem,
     parada_destino: p.parada_destino,
     turno: p.turno as 'ida' | 'volta',
-    valor: String(p.valor),
+    valor: paraCampo(p.valor),
     forma_pagamento: p.forma_pagamento || 'dinheiro',
     rua: p.rua || '',
     numero: p.numero || '',
@@ -1216,6 +1218,8 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
   const [salvandoEdit, setSalvandoEdit] = useState(false)
 
   async function salvarEdicao() {
+    const valorEdit = lerValor(formEdit.valor)
+    if (isNaN(valorEdit)) { alert('Confira o valor da passagem. Exemplo: 1.200,00'); return }
     setSalvandoEdit(true)
     if (p._source === 'corrida_empresa') {
       await supabase.from('corridas_empresa').update({
@@ -1223,7 +1227,7 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
         cliente_telefone: formEdit.telefone_passageiro || null,
         origem: formEdit.parada_origem,
         destino: formEdit.parada_destino,
-        valor: parseFloat(formEdit.valor),
+        valor: valorEdit,
         forma_pagamento: formEdit.forma_pagamento,
       }).eq('id', p.id)
     } else {
@@ -1234,7 +1238,7 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
         parada_origem: formEdit.parada_origem,
         parada_destino: formEdit.parada_destino,
         turno: formEdit.turno,
-        valor: parseFloat(formEdit.valor),
+        valor: valorEdit,
         forma_pagamento: formEdit.forma_pagamento,
         rua: formEdit.rua || null,
         numero: formEdit.numero || null,
@@ -1465,9 +1469,7 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
             </div>
             <div>
               <p className="text-xs font-medium text-gray-500 mb-1">Valor (R$)</p>
-              <input value={formEdit.valor} onChange={e => setFormEdit(f => ({ ...f, valor: e.target.value }))}
-                type="number" step="0.01"
-                className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:border-green-600 bg-white" />
+              <CampoValor value={formEdit.valor} onChange={v => setFormEdit(f => ({ ...f, valor: v }))} />
             </div>
             <div>
               <p className="text-xs font-medium text-gray-500 mb-1">Forma de pagamento</p>
@@ -1872,7 +1874,7 @@ function FormAgendamento({ data, rotas, empresaCtx, rotasEmpresa, onFechar, onSa
           : 0
         const precoComPorta = trecho.preco + acrescimoPorta
         setValorAuto(precoComPorta)
-        setForm(f => ({ ...f, valor: String(precoComPorta) }))
+        setForm(f => ({ ...f, valor: paraCampo(precoComPorta) }))
       } else {
         setValorAuto(null)
       }
@@ -1881,7 +1883,7 @@ function FormAgendamento({ data, rotas, empresaCtx, rotasEmpresa, onFechar, onSa
     const preco = precos.find(p => p.parada_origem === form.parada_origem && p.parada_destino === form.parada_destino)
     if (preco) {
       setValorAuto(preco.valor)
-      setForm(f => ({ ...f, valor: String(preco.valor) }))
+      setForm(f => ({ ...f, valor: paraCampo(preco.valor) }))
     } else {
       setValorAuto(null)
     }
@@ -1942,7 +1944,7 @@ function FormAgendamento({ data, rotas, empresaCtx, rotasEmpresa, onFechar, onSa
     ? concatEnderecoLivre({ rua: form.rua_desembarque, numero: form.numero_desembarque, bairro: form.bairro_desembarque, municipio: form.municipio_desembarque, referencia: form.referencia_desembarque })
     : form.parada_destino
   const valorFinal = ehModoLivre && rotaEmpAtual?.preco != null && !form.valor
-    ? String(rotaEmpAtual.preco)
+    ? paraCampo(rotaEmpAtual.preco)
     : form.valor
   // Servico de porta (buscar/deixar/porta a porta) — mesma logica do link
   // publico, agora tambem disponivel pro gestor cadastrar quem liga em vez
@@ -1956,7 +1958,7 @@ function FormAgendamento({ data, rotas, empresaCtx, rotasEmpresa, onFechar, onSa
     ((mEmbarque === 'buscar' || mEmbarque === 'porta_porta') && !embPreenchido) ||
     ((mEmbarque === 'deixar' || mEmbarque === 'porta_porta') && !desPreenchido)
   )
-  const podeSalvar = !saving && !!form.nome_passageiro && !!paradaOrigemFinal && !!paradaDestinoFinal && !!valorFinal && form.quantidade > 0 && !excedeCapacidade && !faltaEnderecoPorta
+  const podeSalvar = !saving && !!form.nome_passageiro && !!paradaOrigemFinal && !!paradaDestinoFinal && !isNaN(lerValor(valorFinal)) && form.quantidade > 0 && !excedeCapacidade && !faltaEnderecoPorta
 
   function fechar() {
     localStorage.removeItem('vangenda_form_agendamento')
@@ -1982,7 +1984,7 @@ function FormAgendamento({ data, rotas, empresaCtx, rotasEmpresa, onFechar, onSa
       parada_destino: paradaDestinoFinal,
       turno: form.turno,
       horario_rota_id: empresaCtx ? (saidaId || null) : null,
-      valor: parseFloat(valorFinal),
+      valor: lerValor(valorFinal),
       forma_pagamento: form.forma_pagamento,
       fiado_pago: false,
       data_viagem: form.data_viagem,
@@ -2322,13 +2324,7 @@ function FormAgendamento({ data, rotas, empresaCtx, rotasEmpresa, onFechar, onSa
         )}
 
         <Campo label={valorAuto ? '✓ Valor automático da tabela' : 'Valor da passagem'}>
-          <div className="flex gap-2">
-            <span className="flex items-center px-3 rounded-l-xl border border-r-0 border-gray-200 bg-white text-gray-400 text-sm">R$</span>
-            <input value={form.valor} onChange={e => setForm(f => ({ ...f, valor: e.target.value }))}
-              type="number" step="0.01" placeholder="0,00"
-              className="campo-input rounded-l-none"
-              style={{ borderColor: valorAuto ? '#9FE1CB' : undefined, background: valorAuto ? '#E1F5EE' : '#fff' }} />
-          </div>
+          <CampoValor value={form.valor} onChange={v => setForm(f => ({ ...f, valor: v }))} automatico={!!valorAuto} />
         </Campo>
 
         <Campo label="Forma de pagamento">

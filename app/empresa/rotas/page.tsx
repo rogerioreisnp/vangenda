@@ -283,7 +283,7 @@ export default function RotasPage() {
     const porLugares = new Map<number, number>()
     formRF.faixas_carro_fechado.forEach(f => {
       const lugares = parseInt(f.lugares)
-      const preco = parseFloat(f.preco.replace(',', '.'))
+      const preco = lerValor(f.preco)
       if (!Number.isFinite(lugares) || lugares <= 0) return
       if (!Number.isFinite(preco) || preco <= 0) return
       porLugares.set(lugares, preco)
@@ -319,15 +319,15 @@ export default function RotasPage() {
       ativa: r.ativa ?? true,
       dias_semana: (r.dias_semana ?? [1, 2, 3, 4, 5]).map(Number),
       modo_endereco: r.modo_endereco || 'paradas',
-      preco: r.preco != null ? String(r.preco) : '',
+      preco: paraCampo(r.preco),
       origem: r.origem || '',
       destino: r.destino || '',
       oferece_porta: !!r.oferece_porta,
-      acrescimo_buscar: Number(r.acrescimo_buscar) > 0 ? String(r.acrescimo_buscar) : '',
-      acrescimo_deixar: Number(r.acrescimo_deixar) > 0 ? String(r.acrescimo_deixar) : '',
+      acrescimo_buscar: Number(r.acrescimo_buscar) > 0 ? paraCampo(r.acrescimo_buscar) : '',
+      acrescimo_deixar: Number(r.acrescimo_deixar) > 0 ? paraCampo(r.acrescimo_deixar) : '',
       oferece_carro_fechado: !!r.oferece_carro_fechado,
       faixas_carro_fechado: Array.isArray(r.precos_carro_fechado) && r.precos_carro_fechado.length > 0
-        ? r.precos_carro_fechado.map(f => ({ lugares: String(f.lugares ?? ''), preco: String(f.preco ?? '') }))
+        ? r.precos_carro_fechado.map(f => ({ lugares: String(f.lugares ?? ''), preco: paraCampo(f.preco) }))
         : [{ ...FAIXA_CF_VAZIA }],
     })
     const { data: saidas } = await supabase
@@ -362,7 +362,7 @@ export default function RotasPage() {
     setParadasRF(stops)
     setPrecosRF(rows.map(t => {
       const parts = (t.nome as string).split(' → ')
-      return { origem: parts[0] || '', destino: parts[1] || '', valor: String(t.preco ?? 0) }
+      return { origem: parts[0] || '', destino: parts[1] || '', valor: paraCampo(t.preco ?? 0) }
     }))
     setNovaParadaRF('')
     setErroRF('')
@@ -376,12 +376,19 @@ export default function RotasPage() {
         setErroRF('No modo "endereço livre", origem e destino da rota são obrigatórios')
         return
       }
-      const p = parseFloat(formRF.preco)
+      const p = lerValor(formRF.preco)
       if (isNaN(p) || p <= 0) {
         setErroRF('No modo "endereço livre", preço da rota é obrigatório')
         return
       }
     }
+    // Valor que não dá para entender não pode virar zero em silêncio.
+    const ilegivel = [
+      ...(formRF.modo_endereco === 'paradas' ? precosRF.map(p => [`${p.origem} → ${p.destino}`, p.valor]) : []),
+      ...(formRF.oferece_porta ? [['Buscar em casa', formRF.acrescimo_buscar], ['Deixar em casa', formRF.acrescimo_deixar]] : []),
+      ...(formRF.oferece_carro_fechado ? formRF.faixas_carro_fechado.map(f => [`Carro fechado até ${f.lugares || '?'} lugares`, f.preco]) : []),
+    ].find(([, v]) => v.trim() !== '' && isNaN(lerValor(v)))
+    if (ilegivel) { setErroRF(`Confira o valor de "${ilegivel[0]}". Exemplo: 1.200,00`); return }
     if (!empresaId) return
     setSalvandoRF(true)
     setErroRF('')
@@ -405,12 +412,12 @@ export default function RotasPage() {
       modo_endereco: formRF.modo_endereco,
       // Preço e origem/destino texto — só usados no modo livre. Em modo
       // 'paradas' o preço vem de paradas_empresa por trecho (mantém null aqui).
-      preco: formRF.modo_endereco === 'livre' ? (parseFloat(formRF.preco) || 0) : null,
+      preco: formRF.modo_endereco === 'livre' ? (lerValor(formRF.preco) || 0) : null,
       origem: formRF.modo_endereco === 'livre' ? formRF.origem.trim() : null,
       destino: formRF.modo_endereco === 'livre' ? formRF.destino.trim() : null,
       oferece_porta: formRF.oferece_porta,
-      acrescimo_buscar: formRF.oferece_porta ? (parseFloat(formRF.acrescimo_buscar.replace(',', '.')) || 0) : 0,
-      acrescimo_deixar: formRF.oferece_porta ? (parseFloat(formRF.acrescimo_deixar.replace(',', '.')) || 0) : 0,
+      acrescimo_buscar: formRF.oferece_porta ? (lerValor(formRF.acrescimo_buscar) || 0) : 0,
+      acrescimo_deixar: formRF.oferece_porta ? (lerValor(formRF.acrescimo_deixar) || 0) : 0,
       oferece_carro_fechado: formRF.oferece_carro_fechado,
       // Só grava faixas completas e válidas, ordenadas do menor grupo pro
       // maior — a leitura depois pega a primeira faixa que comporta o grupo.
@@ -474,7 +481,7 @@ export default function RotasPage() {
           empresa_id: empresaId,
           nome: `${p.origem} → ${p.destino}`,
           ordem: i,
-          preco: parseFloat(p.valor) || 0,
+          preco: lerValor(p.valor) || 0,
         }))
       )
       if (erroP) { setErroRF('Erro ao salvar trechos: ' + erroP.message); setSalvandoRF(false); return }
@@ -933,16 +940,10 @@ export default function RotasPage() {
                         </p>
                         <div className="grid grid-cols-2 gap-2">
                           <Campo label="🏠 Buscar em casa (+R$)">
-                            <input type="number" step="0.01" min={0}
-                              value={formRF.acrescimo_buscar}
-                              onChange={e => setFormRF(f => ({ ...f, acrescimo_buscar: e.target.value }))}
-                              placeholder="0,00" className="campo-input" />
+                            <CampoValor value={formRF.acrescimo_buscar} onChange={v => setFormRF(f => ({ ...f, acrescimo_buscar: v }))} />
                           </Campo>
                           <Campo label="🏁 Deixar em casa (+R$)">
-                            <input type="number" step="0.01" min={0}
-                              value={formRF.acrescimo_deixar}
-                              onChange={e => setFormRF(f => ({ ...f, acrescimo_deixar: e.target.value }))}
-                              placeholder="0,00" className="campo-input" />
+                            <CampoValor value={formRF.acrescimo_deixar} onChange={v => setFormRF(f => ({ ...f, acrescimo_deixar: v }))} />
                           </Campo>
                         </div>
                         <p className="text-xs text-gray-500 leading-snug">
@@ -984,7 +985,7 @@ export default function RotasPage() {
                       </p>
 
                       {formRF.faixas_carro_fechado.map((faixa, i) => (
-                        <div key={i} className="flex items-end gap-2">
+                        <div key={i} className="flex items-start gap-2">
                           <div style={{ width: '38%' }}>
                             <Campo label="Até quantos lugares">
                               <input type="number" min={1} value={faixa.lugares}
@@ -997,12 +998,11 @@ export default function RotasPage() {
                           </div>
                           <div className="flex-1">
                             <Campo label="Preço (R$)">
-                              <input type="number" step="0.01" min={0} value={faixa.preco}
-                                onChange={e => setFormRF(f => ({
+                              <CampoValor value={faixa.preco}
+                                onChange={v => setFormRF(f => ({
                                   ...f,
-                                  faixas_carro_fechado: f.faixas_carro_fechado.map((x, ii) => ii === i ? { ...x, preco: e.target.value } : x),
-                                }))}
-                                placeholder="0,00" className="campo-input" />
+                                  faixas_carro_fechado: f.faixas_carro_fechado.map((x, ii) => ii === i ? { ...x, preco: v } : x),
+                                }))} />
                             </Campo>
                           </div>
                           {formRF.faixas_carro_fechado.length > 1 && (
@@ -1011,7 +1011,7 @@ export default function RotasPage() {
                                 ...f,
                                 faixas_carro_fechado: f.faixas_carro_fechado.filter((_, ii) => ii !== i),
                               }))}
-                              className="px-2 py-2 rounded-lg text-xs flex-shrink-0 mb-[1px]"
+                              className="px-2 py-2 rounded-lg text-xs flex-shrink-0 mt-6"
                               style={{ background: '#FCEBEB', color: '#A32D2D' }}>✕</button>
                           )}
                         </div>
@@ -1066,10 +1066,7 @@ export default function RotasPage() {
                         className="campo-input" />
                     </Campo>
                     <Campo label="Preço único da rota *">
-                      <input type="number" step="0.01" min={0} value={formRF.preco}
-                        onChange={e => setFormRF(f => ({ ...f, preco: e.target.value }))}
-                        placeholder="Ex: 80.00"
-                        className="campo-input" />
+                      <CampoValor value={formRF.preco} onChange={v => setFormRF(f => ({ ...f, preco: v }))} placeholder="Ex: 80,00" />
                     </Campo>
                   </div>
                 )}
@@ -1139,12 +1136,10 @@ export default function RotasPage() {
                         <span className="flex-1 text-sm text-gray-700 truncate">{p.origem} → {p.destino}</span>
                         <div className="flex items-center gap-1 flex-shrink-0">
                           <span className="text-xs text-gray-400">R$</span>
-                          <input type="number" step="0.01" value={p.valor}
-                            onChange={e => setPrecosRF(prev => prev.map((pp, ii) =>
-                              ii === i ? { ...pp, valor: e.target.value } : pp
-                            ))}
-                            className="w-20 text-right text-sm font-semibold border border-gray-200 rounded-lg px-2 py-1.5 outline-none bg-white"
-                            style={{ color: '#0F6E56' }} />
+                          <div className="flex flex-col items-end">
+                            <CampoValor curto value={p.valor}
+                              onChange={v => setPrecosRF(prev => prev.map((pp, ii) => ii === i ? { ...pp, valor: v } : pp))} />
+                          </div>
                         </div>
                       </div>
                     ))}

@@ -2,6 +2,8 @@
 import { useState, useEffect } from 'react'
 import { format } from 'date-fns'
 import { supabase } from '@/lib/supabase'
+import { lerValor } from '@/lib/valor'
+import CampoValor from '@/components/CampoValor'
 import { getMotoristaIdSalvar } from '@/lib/motorista-salvar'
 
 export default function ModalNovaEncomenda({ onFechar, onSalvo, nomeInicial, telefoneInicial, dataSelecionada, rotasEmpresa, rotaDefault }: {
@@ -53,12 +55,13 @@ export default function ModalNovaEncomenda({ onFechar, onSalvo, nomeInicial, tel
 
   async function salvar() {
     if (!form.nome.trim() || !form.valor) { setErro('Nome e valor são obrigatórios.'); return }
+    const valor = lerValor(form.valor)
+    if (isNaN(valor)) { setErro('Informe um valor válido. Exemplo: 1.200,00'); return }
     setSaving(true)
     setErro('')
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { setErro('Não autenticado.'); setSaving(false); return }
 
-    const valor = parseFloat(form.valor)
 
     const dataEntrega = form.data_entrega || null
     const horarioEntrega = form.horario_entrega || null
@@ -147,9 +150,7 @@ export default function ModalNovaEncomenda({ onFechar, onSalvo, nomeInicial, tel
 
         <div>
           <p className="text-xs font-medium text-gray-500 mb-1">Valor do frete (R$) *</p>
-          <input value={form.valor} onChange={e => setForm(f => ({ ...f, valor: e.target.value }))}
-            placeholder="0,00" type="number" step="0.01"
-            className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
+          <CampoValor value={form.valor} onChange={v => setForm(f => ({ ...f, valor: v }))} />
         </div>
 
         <div className="grid grid-cols-2 gap-2">

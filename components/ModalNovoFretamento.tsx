@@ -2,6 +2,8 @@
 import { useState, useEffect } from 'react'
 import { format } from 'date-fns'
 import { supabase } from '@/lib/supabase'
+import { lerValor } from '@/lib/valor'
+import CampoValor from '@/components/CampoValor'
 import { getMotoristaIdSalvar } from '@/lib/motorista-salvar'
 
 export default function ModalNovoFretamento({ onFechar, onSalvo, dataSelecionada }: {
@@ -45,12 +47,13 @@ export default function ModalNovoFretamento({ onFechar, onSalvo, dataSelecionada
       setErro('Cliente, origem, destino e valor são obrigatórios.')
       return
     }
+    const valor = lerValor(form.valor)
+    if (isNaN(valor)) { setErro('Informe um valor válido. Exemplo: 1.200,00'); return }
     setSaving(true)
     setErro('')
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) { setErro('Não autenticado.'); setSaving(false); return }
 
-    const valor = parseFloat(form.valor)
     const qtd = form.quantidade_pessoas ? parseInt(form.quantidade_pessoas) : null
 
     const { data: novoFret, error } = await supabase.from('fretamentos').insert({
@@ -161,9 +164,7 @@ export default function ModalNovoFretamento({ onFechar, onSalvo, dataSelecionada
           </div>
           <div>
             <p className="text-xs font-medium text-gray-500 mb-1">Valor combinado (R$) *</p>
-            <input value={form.valor} onChange={e => setForm(f => ({ ...f, valor: e.target.value }))}
-              placeholder="0,00" type="number" step="0.01"
-              className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
+            <CampoValor value={form.valor} onChange={v => setForm(f => ({ ...f, valor: v }))} />
           </div>
         </div>
 

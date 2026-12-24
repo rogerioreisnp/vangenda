@@ -2,6 +2,8 @@
 import { useEffect, useState, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
+import CampoValor from '@/components/CampoValor'
 import CaderninhoDigital from '@/components/CaderninhoDigital'
 import { format, startOfMonth, endOfMonth, subMonths, addMonths, subDays, startOfDay, endOfDay } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -727,7 +729,7 @@ function ModalPagamento({ pagamento, modo, onFechar, onSalvo }: {
   onSalvo: () => void
 }) {
   const [itens, setItens] = useState<ItemCobranca[] | null>(null)
-  const [valor, setValor] = useState(pagamento.valor.toFixed(2))
+  const [valor, setValor] = useState(paraCampo(pagamento.valor))
   const [forma, setForma] = useState(formaDoPagamento(pagamento))
   const [saving, setSaving] = useState(false)
   const [erro, setErro] = useState('')
@@ -742,7 +744,7 @@ function ModalPagamento({ pagamento, modo, onFechar, onSalvo }: {
   }, [pagamento])
 
   const saldoAtual = itens ? arred(itens.reduce((s, it) => s + Math.max(0, it.valor - it.pago), 0)) : 0
-  const novoValor = arred(parseFloat(valor.replace(',', '.')) || 0)
+  const novoValor = arred(lerValor(valor) || 0)
   // Maximo que o pagamento pode valer: o que ele ja cobre + o que esta em aberto.
   const maximo = arred(pagamento.valor + saldoAtual)
   const saldoDepois = modo === 'excluir'
@@ -799,9 +801,7 @@ function ModalPagamento({ pagamento, modo, onFechar, onSalvo }: {
           <>
             <div>
               <p className="text-xs font-medium text-gray-500 mb-1">Valor correto (R$)</p>
-              <input type="number" step="0.01" inputMode="decimal" value={valor}
-                onChange={e => setValor(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-base outline-none bg-white focus:border-green-600" />
+              <CampoValor value={valor} onChange={setValor} />
             </div>
             <div>
               <p className="text-xs font-medium text-gray-500 mb-2">Forma de recebimento</p>
@@ -1437,6 +1437,8 @@ function ModalNovoFiado({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: 
 
   async function salvar() {
     if (!form.nome.trim() || !form.valor) { setErro('Nome e valor são obrigatórios.'); return }
+    const valorNum = lerValor(form.valor)
+    if (isNaN(valorNum) || valorNum <= 0) { setErro('Informe um valor válido. Exemplo: 1.200,00'); return }
     setSaving(true)
     setErro('')
     const { data: { user } } = await supabase.auth.getUser()
@@ -1454,7 +1456,7 @@ function ModalNovoFiado({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: 
       parada_destino: '',
       data_viagem: format(new Date(), 'yyyy-MM-dd'),
       turno: 'ida',
-      valor: parseFloat(form.valor),
+      valor: valorNum,
       forma_pagamento: 'fiado',
       fiado_pago: false,
       status: 'agendado',
@@ -1468,7 +1470,7 @@ function ModalNovoFiado({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: 
         registrado_por: user.id,
         cliente_nome: form.nome.trim(),
         tipo: 'divida',
-        valor: parseFloat(form.valor),
+        valor: valorNum,
         descricao: form.descricao.trim() || 'Passagem fiada',
         categoria: 'fiado',
         referencia_id: novoAg.id,
@@ -1502,9 +1504,7 @@ function ModalNovoFiado({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: 
 
         <div>
           <p className="text-xs font-medium text-gray-500 mb-1">Valor (R$) *</p>
-          <input value={form.valor} onChange={e => setForm(f => ({ ...f, valor: e.target.value }))}
-            placeholder="0,00" type="number" step="0.01"
-            className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
+          <CampoValor value={form.valor} onChange={v => setForm(f => ({ ...f, valor: v }))} />
         </div>
 
         <div>
@@ -1546,7 +1546,7 @@ function ModalAdicionarDivida({ nome, onFechar, onSalvo }: {
 
   async function salvar() {
     if (!form.descricao.trim() || !form.valor) { setErro('Descrição e valor são obrigatórios.'); return }
-    const valorNum = parseFloat(form.valor)
+    const valorNum = lerValor(form.valor)
     if (isNaN(valorNum) || valorNum <= 0) { setErro('Informe um valor válido.'); return }
     setSaving(true); setErro('')
 
@@ -1607,9 +1607,7 @@ function ModalAdicionarDivida({ nome, onFechar, onSalvo }: {
 
         <div>
           <p className="text-xs font-medium text-gray-500 mb-1">Valor (R$) *</p>
-          <input value={form.valor} onChange={e => setForm(f => ({ ...f, valor: e.target.value }))}
-            placeholder="0,00" type="number" step="0.01"
-            className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
+          <CampoValor value={form.valor} onChange={v => setForm(f => ({ ...f, valor: v }))} />
         </div>
 
         {erro && <p className="text-xs text-red-500 bg-red-50 px-3 py-2 rounded-xl">{erro}</p>}
@@ -1632,12 +1630,12 @@ function ModalDarBaixa({ viagem, onFechar, onSalvo }: {
   onSalvo: () => void
 }) {
   const saldoRestante = viagem.valor - (viagem.fiado_valor_pago || 0)
-  const [valorRecebido, setValorRecebido] = useState(saldoRestante.toFixed(2))
+  const [valorRecebido, setValorRecebido] = useState(paraCampo(saldoRestante))
   const [dataCombinada, setDataCombinada] = useState(viagem.fiado_data_combinada || '')
   const [formaPagamento, setFormaPagamento] = useState('dinheiro')
   const [saving, setSaving] = useState(false)
 
-  const vr = parseFloat(valorRecebido) || 0
+  const vr = lerValor(valorRecebido) || 0
   const isTotal = vr >= saldoRestante - 0.001
   const novoSaldo = Math.max(0, saldoRestante - vr)
 
@@ -1692,10 +1690,7 @@ function ModalDarBaixa({ viagem, onFechar, onSalvo }: {
 
         <div>
           <p className="text-xs font-medium text-gray-500 mb-1">Valor recebido (R$)</p>
-          <input
-            type="number" step="0.01" value={valorRecebido}
-            onChange={e => setValorRecebido(e.target.value)}
-            className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
+          <CampoValor value={valorRecebido} onChange={setValorRecebido} />
         </div>
 
         {vr > 0 && !isTotal && (
@@ -1765,11 +1760,11 @@ function ModalDarBaixaCliente({ cliente, onFechar, onSalvo }: {
   onFechar: () => void
   onSalvo: () => void
 }) {
-  const [valorRecebido, setValorRecebido] = useState(cliente.total.toFixed(2))
+  const [valorRecebido, setValorRecebido] = useState(paraCampo(cliente.total))
   const [formaPagamento, setFormaPagamento] = useState('dinheiro')
   const [saving, setSaving] = useState(false)
 
-  const vr = parseFloat(valorRecebido) || 0
+  const vr = lerValor(valorRecebido) || 0
   const isTotal = vr >= cliente.total - 0.001
   const novoSaldo = Math.max(0, cliente.total - vr)
 
@@ -1829,10 +1824,7 @@ function ModalDarBaixaCliente({ cliente, onFechar, onSalvo }: {
 
         <div>
           <p className="text-xs font-medium text-gray-500 mb-1">Valor recebido (R$)</p>
-          <input
-            type="number" step="0.01" value={valorRecebido}
-            onChange={e => setValorRecebido(e.target.value)}
-            className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
+          <CampoValor value={valorRecebido} onChange={setValorRecebido} />
         </div>
 
         {vr > 0 && !isTotal && (
@@ -2450,7 +2442,7 @@ function ModalEditarFiado({ ag, onFechar, onSalvo }: {
   ag: AgendamentoFiado; onFechar: () => void; onSalvo: () => void
 }) {
   const [form, setForm] = useState({
-    valor: ag.valor.toFixed(2),
+    valor: paraCampo(ag.valor),
     fiado_observacao: ag.fiado_observacao ?? '',
     fiado_data_combinada: ag.fiado_data_combinada ?? '',
   })
@@ -2458,7 +2450,7 @@ function ModalEditarFiado({ ag, onFechar, onSalvo }: {
   const [erro, setErro] = useState('')
 
   async function salvar() {
-    const v = parseFloat(form.valor.replace(',', '.'))
+    const v = lerValor(form.valor)
     if (isNaN(v) || v <= 0) { setErro('Informe um valor válido.'); return }
     setSaving(true)
     const [{ error: e1 }, { error: e2 }] = await Promise.all([
@@ -2493,9 +2485,7 @@ function ModalEditarFiado({ ag, onFechar, onSalvo }: {
 
         <div>
           <p className="text-xs font-medium text-gray-500 mb-1">Valor (R$) *</p>
-          <input value={form.valor} onChange={e => setForm(f => ({ ...f, valor: e.target.value }))}
-            type="number" step="0.01"
-            className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
+          <CampoValor value={form.valor} onChange={v => setForm(f => ({ ...f, valor: v }))} />
         </div>
 
         <div>
@@ -2531,7 +2521,7 @@ function ModalEditarEncomenda({ encomenda, onFechar, onSalvo }: {
   encomenda: Encomenda; onFechar: () => void; onSalvo: () => void
 }) {
   const [form, setForm] = useState({
-    valor: encomenda.valor.toFixed(2),
+    valor: paraCampo(encomenda.valor),
     observacao: encomenda.observacao ?? '',
     data_combinada: encomenda.data_combinada ?? '',
   })
@@ -2539,7 +2529,7 @@ function ModalEditarEncomenda({ encomenda, onFechar, onSalvo }: {
   const [erro, setErro] = useState('')
 
   async function salvar() {
-    const v = parseFloat(form.valor.replace(',', '.'))
+    const v = lerValor(form.valor)
     if (isNaN(v) || v <= 0) { setErro('Informe um valor válido.'); return }
     setSaving(true)
     const { error } = await supabase.from('encomendas').update({
@@ -2567,9 +2557,7 @@ function ModalEditarEncomenda({ encomenda, onFechar, onSalvo }: {
 
         <div>
           <p className="text-xs font-medium text-gray-500 mb-1">Valor (R$) *</p>
-          <input value={form.valor} onChange={e => setForm(f => ({ ...f, valor: e.target.value }))}
-            type="number" step="0.01"
-            className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
+          <CampoValor value={form.valor} onChange={v => setForm(f => ({ ...f, valor: v }))} />
         </div>
 
         <div>
@@ -2607,12 +2595,12 @@ function ModalDarBaixaEncomenda({ encomenda, onFechar, onSalvo }: {
   onSalvo: () => void
 }) {
   const saldoRestante = encomenda.valor - (encomenda.valor_pago || 0)
-  const [valorRecebido, setValorRecebido] = useState(saldoRestante.toFixed(2))
+  const [valorRecebido, setValorRecebido] = useState(paraCampo(saldoRestante))
   const [dataCombinada, setDataCombinada] = useState(encomenda.data_combinada || '')
   const [formaPagamento, setFormaPagamento] = useState('dinheiro')
   const [saving, setSaving] = useState(false)
 
-  const vr = parseFloat(valorRecebido) || 0
+  const vr = lerValor(valorRecebido) || 0
   const isTotal = vr >= saldoRestante - 0.001
   const novoSaldo = Math.max(0, saldoRestante - vr)
 
@@ -2653,9 +2641,7 @@ function ModalDarBaixaEncomenda({ encomenda, onFechar, onSalvo }: {
 
         <div>
           <p className="text-xs font-medium text-gray-500 mb-1">Valor recebido (R$)</p>
-          <input type="number" step="0.01" value={valorRecebido}
-            onChange={e => setValorRecebido(e.target.value)}
-            className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
+          <CampoValor value={valorRecebido} onChange={setValorRecebido} />
         </div>
 
         {vr > 0 && !isTotal && (
@@ -2718,11 +2704,11 @@ function ModalDarBaixaClienteEncomenda({ cliente, onFechar, onSalvo }: {
   onFechar: () => void
   onSalvo: () => void
 }) {
-  const [valorRecebido, setValorRecebido] = useState(cliente.total.toFixed(2))
+  const [valorRecebido, setValorRecebido] = useState(paraCampo(cliente.total))
   const [formaPagamento, setFormaPagamento] = useState('dinheiro')
   const [saving, setSaving] = useState(false)
 
-  const vr = parseFloat(valorRecebido) || 0
+  const vr = lerValor(valorRecebido) || 0
   const isTotal = vr >= cliente.total - 0.001
   const novoSaldo = Math.max(0, cliente.total - vr)
 
@@ -2785,10 +2771,7 @@ function ModalDarBaixaClienteEncomenda({ cliente, onFechar, onSalvo }: {
 
         <div>
           <p className="text-xs font-medium text-gray-500 mb-1">Valor recebido (R$)</p>
-          <input
-            type="number" step="0.01" value={valorRecebido}
-            onChange={e => setValorRecebido(e.target.value)}
-            className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
+          <CampoValor value={valorRecebido} onChange={setValorRecebido} />
         </div>
 
         {vr > 0 && !isTotal && (
@@ -2855,7 +2838,7 @@ function FormReceita({
   const [form, setForm] = useState({
     categoria: receita?.categoria ?? 'rota_diaria',
     descricao: receita?.descricao ?? '',
-    valor: receita?.valor?.toString() ?? '',
+    valor: paraCampo(receita?.valor),
     data_receita: receita?.data_receita ?? format(new Date(), 'yyyy-MM-dd'),
   })
   const [saving, setSaving] = useState(false)
@@ -2863,6 +2846,8 @@ function FormReceita({
 
   async function salvar() {
     if (!form.valor) return
+    const valorNum = lerValor(form.valor)
+    if (isNaN(valorNum) || valorNum < 0) { setErro('Informe um valor válido. Exemplo: 1.200,00'); return }
     setSaving(true)
     setErro('')
     const { data: { user } } = await supabase.auth.getUser()
@@ -2874,7 +2859,7 @@ function FormReceita({
       registrado_por: user.id,
       categoria: form.categoria,
       descricao: form.descricao || cat?.label || '',
-      valor: parseFloat(form.valor),
+      valor: valorNum,
       data_receita: form.data_receita,
     }
 
@@ -2932,10 +2917,7 @@ function FormReceita({
 
         <div>
           <p className="text-xs font-medium text-gray-500 mb-1">Valor (R$)</p>
-          <input value={form.valor}
-            onChange={e => setForm(prev => ({ ...prev, valor: e.target.value }))}
-            type="number" placeholder="0,00"
-            className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
+          <CampoValor value={form.valor} onChange={v => setForm(f => ({ ...f, valor: v }))} />
         </div>
 
         <div>
@@ -2975,7 +2957,7 @@ function FormDespesa({
   const [form, setForm] = useState({
     descricao: despesa?.descricao ?? '',
     categoria: despesa?.categoria ?? 'combustivel',
-    valor: despesa?.valor?.toString() ?? '',
+    valor: paraCampo(despesa?.valor),
     data_despesa: despesa?.data_despesa ?? format(new Date(), 'yyyy-MM-dd'),
     quilometragem: despesa?.quilometragem?.toString() ?? '',
     forma_pagamento: despesa?.forma_pagamento ?? 'pix',
@@ -2987,6 +2969,10 @@ function FormDespesa({
 
   async function salvar() {
     if (!form.descricao || !form.valor) return
+    const valorNum = lerValor(form.valor)
+    if (isNaN(valorNum) || valorNum < 0) { setErro('Informe um valor válido. Exemplo: 1.200,00'); return }
+    const km = categoriasComKm.includes(form.categoria) && form.quilometragem.trim() ? Math.round(lerNumero(form.quilometragem)) : null
+    if (km !== null && isNaN(km)) { setErro('Quilometragem inválida. Exemplo: 45.000'); return }
     setSaving(true)
     setErro('')
     const { data: { user } } = await supabase.auth.getUser()
@@ -2997,10 +2983,9 @@ function FormDespesa({
       registrado_por: user.id,
       descricao: form.descricao,
       categoria: form.categoria,
-      valor: parseFloat(form.valor),
+      valor: valorNum,
       data_despesa: form.data_despesa,
-      quilometragem: (categoriasComKm.includes(form.categoria) && form.quilometragem)
-        ? parseInt(form.quilometragem) : null,
+      quilometragem: km,
       forma_pagamento: form.forma_pagamento,
       // Detalhes do cartão só quando pago no cartão. Em outras formas, limpa
       // pra não deixar dado órfão de uma troca de forma de pagamento.
@@ -3071,7 +3056,7 @@ function FormDespesa({
             <p className="text-xs font-medium text-gray-500 mb-1">Quilometragem (km) <span className="text-gray-300 font-normal">— opcional</span></p>
             <input value={form.quilometragem}
               onChange={e => setForm(prev => ({ ...prev, quilometragem: e.target.value }))}
-              type="number" placeholder="Ex: 45000"
+              type="text" inputMode="decimal" placeholder="Ex: 45.000"
               className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none bg-white focus:border-green-600" />
           </div>
         )}
