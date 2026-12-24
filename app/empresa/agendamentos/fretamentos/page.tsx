@@ -2611,6 +2611,15 @@ export default function AgendamentosPage() {
   const motoristaSemApp = (motoristaId: string | null) =>
     motoristasOpcoes.some(m => m.id === motoristaId && !m.user_id)
 
+  // So "text", com o link dentro: varios apps (WhatsApp Android incluso) juntam
+  // text + url quando recebem os dois e duplicam o link.
+  function compartilharTexto(title: string, text: string) {
+    if (navigator.share) { navigator.share({ title, text }).catch(() => {}); return }
+    navigator.clipboard.writeText(text)
+      .then(() => alert('Mensagem copiada! Cole no WhatsApp do cliente.'))
+      .catch(() => prompt('Copie a mensagem:', text))
+  }
+
   function diaSemana(dataHora: string): string {
     const dias = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado']
     const d = new Date(dataHora)
@@ -3395,30 +3404,27 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
           + Novo atendimento
         </button>
 
-        {/* Compartilhar disponibilidade — link publico, sem PII/valor, so
-            horarios + tipo. Cliente consulta antes de perguntar.
-            So pra transfer/turismo: /disponibilidade/[slug] recusa empresa
-            rota_fixa de proposito (pagina foi feita so pro Julimar/transfer),
-            entao nao faz sentido oferecer o botao pra quem cai em "Empresa
-            nao encontrada" ao abrir o link (caso Nordeste, 2026-07-31). */}
+        {/* Dois links publicos: o de agendamento (cliente faz o pedido) e o da
+            agenda (so horarios, sem nomes nem valores). Separados porque um
+            cliente mandava a agenda querendo o agendamento (Diego, 2026-12-24).
+            So transfer/turismo: /disponibilidade recusa rota_fixa. */}
         {empresaSlug && tipoOperacao !== 'rota_fixa' && (
-          <button
-            onClick={() => {
-              const url = `${window.location.origin}/disponibilidade/${empresaSlug}`
-              const msg = `Consulte minha disponibilidade dos próximos 30 dias: ${url}`
-              if (navigator.share) {
-                // So "text" — varios apps de compartilhamento (WhatsApp Android
-                // incluso) concatenam text + url quando os dois sao passados,
-                // duplicando o link na mensagem final. text ja tem o link embutido.
-                navigator.share({ title: 'Disponibilidade', text: msg }).catch(() => {})
-              } else {
-                navigator.clipboard.writeText(url).then(() => alert('Link copiado! Cole no WhatsApp do cliente.'))
-              }
-            }}
-            className="w-full py-2.5 rounded-xl text-xs font-semibold border"
-            style={{ background: '#fff', color: '#0F6E56', borderColor: '#9FE1CB' }}>
-            🔗 Compartilhar disponibilidade
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={() => compartilharTexto('Agendamento',
+                `Olá! Agende sua viagem${empresaNome ? ` com a ${empresaNome}` : ''} por aqui: ${window.location.origin}/agendar/${empresaSlug}`)}
+              className="py-2.5 px-2 rounded-xl text-xs font-semibold border"
+              style={{ background: '#E1F5EE', color: '#0F6E56', borderColor: '#0F6E56' }}>
+              🔗 Enviar link de agendamento
+            </button>
+            <button
+              onClick={() => compartilharTexto('Agenda',
+                `Veja nossa agenda dos próximos 30 dias e faça seu agendamento: ${window.location.origin}/disponibilidade/${empresaSlug}`)}
+              className="py-2.5 px-2 rounded-xl text-xs font-semibold border"
+              style={{ background: '#fff', color: '#0F6E56', borderColor: '#9FE1CB' }}>
+              📅 Compartilhar minha agenda
+            </button>
+          </div>
         )}
 
         {/* Indicador — gestor pediu periodo anterior ao ja carregado e o

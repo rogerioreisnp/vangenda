@@ -421,7 +421,7 @@ export const DUVIDAS: Duvida[] = [
       'Em "Personalização", preencha "Link personalizado" com um nome curto.',
       'Toque em "Salvar alterações" no fim da página.',
       'Volte ao campo do link e toque em "Copiar".',
-      'Mande aos clientes pelo WhatsApp ou coloque no seu Instagram.',
+      'Mande aos clientes pelo WhatsApp ou coloque no seu Instagram. No transfer, a tela "Corridas" também tem o botão "Enviar link de agendamento".',
     ],
     link: { href: '/empresa/configuracoes', texto: 'Ir para Configurações' },
   },
@@ -452,7 +452,7 @@ export const DUVIDAS: Duvida[] = [
     busca: 'disponibilidade agenda ocupado livre compartilhar',
     passos: [
       'Primeiro, crie o seu link personalizado em "Config.".',
-      'Em "Corridas", toque em "Compartilhar disponibilidade".',
+      'Em "Corridas", toque em "Compartilhar minha agenda".',
       'Escolha o contato. O cliente vê os próximos 30 dias, sem nomes nem valores.',
     ],
     link: { href: '/empresa/agendamentos/fretamentos', texto: 'Ir para Corridas' },
