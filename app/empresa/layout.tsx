@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import OneSignalInit from '@/components/OneSignalInit'
 import MenuEmpresa from '@/components/MenuEmpresa'
+import CentralAjuda from '@/components/CentralAjuda'
 import { pixelClicouAssinar } from '@/lib/pixel-meta'
 import { PLANOS_EMPRESA } from '@/lib/planos-empresa'
 
@@ -124,7 +125,7 @@ export default function EmpresaLayout({ children }: { children: React.ReactNode 
   return (
     <div className="min-h-dvh flex flex-col" style={{ background: '#f0f0ec' }}>
       {gestorUserId && <OneSignalInit motoristaId={gestorUserId} />}
-      <main className="flex-1 overflow-y-auto pb-20">
+      <main className="flex-1 overflow-y-auto pb-36">
         {children}
       </main>
 
@@ -219,6 +220,7 @@ export default function EmpresaLayout({ children }: { children: React.ReactNode 
         </div>
       )}
 
+      <CentralAjuda tipoOperacao={tipoOperacao} />
       <MenuEmpresa tipoOperacao={tipoOperacao} />
     </div>
   )

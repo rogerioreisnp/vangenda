@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import OneSignalInit from '@/components/OneSignalInit'
 import MenuEmpresa from '@/components/MenuEmpresa'
+import CentralAjuda from '@/components/CentralAjuda'
 import { GestorRotaFixaContext } from '@/lib/gestor-rota-fixa'
 import { pixelClicouAssinar } from '@/lib/pixel-meta'
 
@@ -318,12 +319,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
       )}
 
-      <main className={`flex-1 overflow-y-auto pb-20 ${statusAcesso === 'aviso' ? 'pt-8' : ''}`}>
+      <main className={`flex-1 overflow-y-auto ${gestorRotaFixa ? 'pb-36' : 'pb-20'} ${statusAcesso === 'aviso' ? 'pt-8' : ''}`}>
         <GestorRotaFixaContext.Provider value={gestorRotaFixa}>
           {gestorRotaFixa && pathname === '/dashboard' ? null : children}
         </GestorRotaFixaContext.Provider>
       </main>
 
+      {gestorRotaFixa && <CentralAjuda tipoOperacao="rota_fixa" />}
       {gestorRotaFixa ? <MenuEmpresa tipoOperacao="rota_fixa" /> : (
       <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 safe-area-bottom z-50">
         {(() => {
