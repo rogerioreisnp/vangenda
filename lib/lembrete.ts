@@ -27,7 +27,7 @@ export async function agendarLembreteCorrida(supabase: SupabaseClient, corridaId
 
   const { data: c } = await supabase
     .from('corridas_empresa')
-    .select('id, empresa_id, motorista_id, data_hora, origem, destino, status, onesignal_lembrete_id, numero_reserva')
+    .select('id, empresa_id, motorista_id, motorista2_id, data_hora, origem, destino, status, onesignal_lembrete_id, numero_reserva')
     .eq('id', corridaId)
     .maybeSingle()
 
@@ -71,17 +71,17 @@ export async function agendarLembreteCorrida(supabase: SupabaseClient, corridaId
   }
 
   // 3. Descobre o user_id do motorista (tag do OneSignal)
-  const { data: motEmp } = await supabase
+  const { data: motoristas } = await supabase
     .from('motoristas_empresa')
     .select('user_id, nome')
-    .eq('id', c.motorista_id)
-    .maybeSingle()
+    .in('id', [c.motorista_id, c.motorista2_id].filter(Boolean))
+  const comLogin = (motoristas || []).filter(m => m.user_id)
 
-  if (!motEmp?.user_id) {
+  if (comLogin.length === 0) {
     return { ok: true, agendado: false, motivo: 'motorista sem login' }
   }
 
-  const primeiroNome = (motEmp.nome || '').split(' ')[0] || 'motorista'
+  const primeiroNome = comLogin.length > 1 ? 'Motoristas' : (comLogin[0].nome || '').split(' ')[0] || 'motorista'
   const hora = c.data_hora.slice(11, 16)
   const num = c.numero_reserva ? `#${c.numero_reserva}` : ''
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://vangenda.vercel.app'
@@ -95,7 +95,11 @@ export async function agendarLembreteCorrida(supabase: SupabaseClient, corridaId
     headers: { 'Content-Type': 'application/json', 'Authorization': `Key ${apiKey}` },
     body: JSON.stringify({
       app_id: appId,
-      filters: [{ field: 'tag', key: 'motorista_id', relation: '=', value: motEmp.user_id }],
+      // Um aviso só para os dois: "OU" entre as tags mantém um único id para cancelar.
+      filters: comLogin.flatMap((m, i) => [
+        ...(i > 0 ? [{ operator: 'OR' }] : []),
+        { field: 'tag', key: 'motorista_id', relation: '=', value: m.user_id },
+      ]),
       headings: { pt: `⏰ ${primeiroNome}, atendimento em ${horasLabel}`, en: 'Upcoming ride' },
       contents: {
         pt: `${hora} · ${c.origem} → ${c.destino} ${num}`.trim(),

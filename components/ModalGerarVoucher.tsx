@@ -43,23 +43,27 @@ export default function ModalGerarVoucher({ empresa, cliente, atendimento: dados
   const ehNota = modo === 'nota_servico'
   // CNH e dado pessoal do motorista: so vai se o gestor marcar, a cada voucher.
   const [incluirCnh, setIncluirCnh] = useState(false)
-  const motoristas = ehNota ? [] : [dados.motorista, dados.volta?.motorista].filter(m => m?.nome)
+  // Dois vouchers: o do cliente (com valor) e o do motorista (sem valor).
+  const [destino, setDestino] = useState<'cliente' | 'motorista'>('cliente')
+  const paraMotorista = !ehNota && destino === 'motorista'
+  const motoristas = ehNota ? [] : [dados.motorista, dados.volta?.motorista, dados.motorista2].filter(m => m?.nome)
   const temCnh = motoristas.some(m => m?.cnh)
   const semCnh = <T extends VoucherAtendimento['motorista']>(m: T) => m && { ...m, cnh: null }
-  const atendimento: VoucherAtendimento = incluirCnh ? dados : {
+  const atendimento: VoucherAtendimento = incluirCnh && !paraMotorista ? dados : {
     ...dados,
     motorista: semCnh(dados.motorista),
+    motorista2: semCnh(dados.motorista2),
     volta: dados.volta && { ...dados.volta, motorista: semCnh(dados.volta.motorista) },
   }
-  const docLabel = ehNota ? 'Nota de serviço' : 'Voucher'
-  const arquivoPrefixo = ehNota ? 'nota-servico' : 'voucher'
+  const docLabel = ehNota ? 'Nota de serviço' : paraMotorista ? 'Voucher do motorista' : 'Voucher'
+  const arquivoPrefixo = ehNota ? 'nota-servico' : paraMotorista ? 'voucher-motorista' : 'voucher'
 
   async function baixarPDF() {
     setErro(''); setSucesso('')
     setGerando('baixar')
     try {
       const blob = await pdf(
-        <VoucherPDF empresa={empresa} cliente={cliente} atendimento={atendimento} modo={modo} />
+        <VoucherPDF empresa={empresa} cliente={cliente} atendimento={atendimento} modo={modo} paraMotorista={paraMotorista} />
       ).toBlob()
       // Em celular, abre o "Compartilhar" do sistema (WhatsApp, email etc)
       // mandando o arquivo puro. No desktop ou browser sem suporte, cai no
@@ -88,7 +92,7 @@ export default function ModalGerarVoucher({ empresa, cliente, atendimento: dados
     setGerando('email')
     try {
       const blob = await pdf(
-        <VoucherPDF empresa={empresa} cliente={cliente} atendimento={atendimento} modo={modo} />
+        <VoucherPDF empresa={empresa} cliente={cliente} atendimento={atendimento} modo={modo} paraMotorista={paraMotorista} />
       ).toBlob()
       const base64 = await new Promise<string>((res, rej) => {
         const reader = new FileReader()
@@ -140,7 +144,27 @@ export default function ModalGerarVoucher({ empresa, cliente, atendimento: dados
           <p className="text-sm font-semibold text-gray-800 mt-0.5">Cliente: {cliente.nome}</p>
         </div>
 
-        {motoristas.length > 0 && (temCnh ? (
+        {!ehNota && (
+          <div>
+            <p className="text-xs font-medium text-gray-500 mb-1.5">Para quem é este voucher?</p>
+            <div className="grid grid-cols-2 gap-2">
+              {([['cliente', '👤 Para o cliente'], ['motorista', '🚗 Para o motorista']] as const).map(([v, label]) => (
+                <button key={v} type="button" onClick={() => { setDestino(v); setErro(''); setSucesso('') }}
+                  className="py-2.5 rounded-xl text-xs font-semibold border"
+                  style={destino === v
+                    ? { background: '#0F6E56', color: '#fff', borderColor: '#0F6E56' }
+                    : { background: '#fff', color: '#374151', borderColor: '#e5e7eb' }}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-gray-600 mt-1.5">
+              {paraMotorista ? 'Sai sem nenhum valor e sem os dados de quem contratou.' : 'Sai completo, com os valores.'}
+            </p>
+          </div>
+        )}
+
+        {!paraMotorista && motoristas.length > 0 && (temCnh ? (
           <label className="rounded-xl p-3 border flex items-start gap-3 cursor-pointer" style={{ borderColor: '#E5E7EB' }}>
             <input type="checkbox" checked={incluirCnh} onChange={e => setIncluirCnh(e.target.checked)}
               className="mt-0.5 w-5 h-5 flex-shrink-0" style={{ accentColor: '#0F6E56' }} />
@@ -163,22 +187,24 @@ export default function ModalGerarVoucher({ empresa, cliente, atendimento: dados
               : '⬇️ Baixar PDF'}
         </button>
 
-        <button onClick={enviarPorEmail} disabled={gerando !== null || !emailCliente}
-          className="w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
-          style={{ background: '#1D9E75', color: '#fff' }}>
-          {gerando === 'email'
-            ? 'Enviando...'
-            : emailCliente
-              ? `✉ Enviar para ${emailCliente}`
-              : '✉ Sem email do cliente'}
-        </button>
+        {!paraMotorista && (
+          <button onClick={enviarPorEmail} disabled={gerando !== null || !emailCliente}
+            className="w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
+            style={{ background: '#1D9E75', color: '#fff' }}>
+            {gerando === 'email'
+              ? 'Enviando...'
+              : emailCliente
+                ? `✉ Enviar para ${emailCliente}`
+                : '✉ Sem email do cliente'}
+          </button>
+        )}
 
         {erro && <p className="text-xs text-red-600 bg-red-50 px-3 py-2 rounded-xl">{erro}</p>}
         {sucesso && <p className="text-xs text-green-700 bg-green-50 px-3 py-2 rounded-xl">✓ {sucesso}</p>}
 
-        <p className="text-[10px] text-gray-400 mt-1 text-center">
+        {!paraMotorista && <p className="text-[10px] text-gray-400 mt-1 text-center">
           {ehNota ? 'A nota de serviço usa' : 'O voucher usa'} os dados fiscais e bancários da empresa. Preencha em <b>Configurações</b> se faltar informação.
-        </p>
+        </p>}
       </div>
     </div>
   )

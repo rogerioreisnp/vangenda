@@ -344,7 +344,7 @@ export default function MotoristasPage() {
     // 2026-11-02). Nesse caso desativa — pra operacao e o mesmo efeito (sai
     // das listas de atribuicao), o historico fica intacto e da pra reativar.
     const [{ count: nCorridas, error: e1 }, { count: nDespesas, error: e2 }] = await Promise.all([
-      supabase.from('corridas_empresa').select('id', { count: 'exact', head: true }).eq('motorista_id', m.id),
+      supabase.from('corridas_empresa').select('id', { count: 'exact', head: true }).or(`motorista_id.eq.${m.id},motorista2_id.eq.${m.id}`),
       supabase.from('despesas_empresa').select('id', { count: 'exact', head: true }).eq('motorista_id', m.id),
     ])
     const erroContagem = e1 || e2

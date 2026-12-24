@@ -6,6 +6,7 @@ import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { repasseTotal, visaoDoSegundo } from '@/lib/segundo-motorista'
 import { buscarReceitasRotaFixa, type ReceitaAgendamento, type ReceitaEncomenda, type ReceitaCorridaRF } from '@/lib/receitas-rota-fixa'
 import { format, startOfMonth, endOfMonth, subDays, addDays, startOfDay, endOfDay, addMonths, subMonths } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -305,7 +306,7 @@ export default function FinanceiroPage() {
     // decisão de 2026-07-16 (Smart Car style).
 
     const { inicio, fim } = intervalo()
-    const selectCorrida = 'id, origem, destino, data_hora, valor, status, cliente_nome, cliente_id, motorista_id, valor_recebido, status_pagamento, data_pagamento, data_prevista_pagamento, numero_reserva, valor_repasse_motorista, motoristas_empresa(nome, veiculo, placa)'
+    const selectCorrida = 'id, origem, destino, data_hora, valor, status, cliente_nome, cliente_id, motorista_id, valor_recebido, status_pagamento, data_pagamento, data_prevista_pagamento, numero_reserva, valor_repasse_motorista, valor_repasse_motorista2, motoristas_empresa(nome, veiculo, placa)'
 
     const vinculoInicio = format(subDays(new Date(`${inicio}T12:00:00`), 7), 'yyyy-MM-dd')
     const vinculoFim    = format(addDays(new Date(`${fim}T12:00:00`), 7), 'yyyy-MM-dd')
@@ -503,7 +504,7 @@ export default function FinanceiroPage() {
   // reduzem o lucro real do gestor. Sem isso, o "lucro" fica inflado porque
   // ignora o que o gestor efetivamente repassou pros motoristas agregados.
   const totalRepasseMotoristas = corridasRecebidasPeriodo.reduce(
-    (s, c) => s + Number((c as any).valor_repasse_motorista || 0), 0
+    (s, c) => s + repasseTotal(c as any), 0
   )
   const lucro         = totalRec - totalDesp - totalRepasseMotoristas
   const motMap        = Object.fromEntries(motoristas.map(m => [m.id, m]))
@@ -2286,6 +2287,10 @@ type CorridaRepasse = {
   repasse_data_pago: string | null
   repasse_forma_pagamento: string | null
   numero_reserva: string | null
+  // Linha do 2º motorista: `id` vira "<id>:2" para a seleção, a baixa e o
+  // reembolso não se misturarem com os do principal. `corridaId` é o do banco.
+  corridaId: string
+  segundo?: true
 }
 
 // Despesa reembolsavel que o MOTORISTA pagou do bolso: a empresa devolve junto
@@ -2337,18 +2342,25 @@ function AbaRepasseMotoristas({
     // ficam de fora — repasse de servico cancelado nao vira divida.
     const { data, error } = await supabase
       .from('corridas_empresa')
-      .select('id, data_hora, origem, destino, valor, valor_repasse_motorista, motorista_id, repasse_status, repasse_data_pago, repasse_forma_pagamento, numero_reserva')
+      .select('id, data_hora, origem, destino, valor, valor_repasse_motorista, motorista_id, repasse_status, repasse_data_pago, repasse_forma_pagamento, numero_reserva, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento')
       .eq('empresa_id', empresaId)
       .neq('status', 'cancelada')
-      .gt('valor_repasse_motorista', 0)
+      .or('valor_repasse_motorista.gt.0,valor_repasse_motorista2.gt.0')
       .gte('data_hora', `${intervaloInicio}T00:00:00`)
       .lte('data_hora', `${intervaloFim}T23:59:59`)
       .order('data_hora', { ascending: false })
     if (error) console.error('[repasse]', error.message)
-    const lista = (data || []) as CorridaRepasse[]
+    const lista = (data || []).flatMap((c): CorridaRepasse[] => {
+      const numero_reserva = c.numero_reserva || `#${c.id.slice(-5).toUpperCase()}`
+      return [
+        ...(Number(c.valor_repasse_motorista) > 0 ? [{ ...c, corridaId: c.id }] : []),
+        ...(Number(c.valor_repasse_motorista2) > 0 && c.motorista2_id
+          ? [{ ...visaoDoSegundo(c), id: `${c.id}:2`, corridaId: c.id, numero_reserva }] : []),
+      ]
+    })
 
     // Em blocos de 100 ids pra nao estourar o tamanho da URL da consulta.
-    const ids = lista.map(c => c.id)
+    const ids = lista.filter(c => !c.segundo).map(c => c.id)
     const blocos: string[][] = []
     for (let i = 0; i < ids.length; i += 100) blocos.push(ids.slice(i, i + 100))
     const respostas = await Promise.all(blocos.map(b => supabase
@@ -2438,9 +2450,12 @@ function AbaRepasseMotoristas({
     }
     // So as que ainda devem o repasse: quem ja estava pago e entrou aqui pelo
     // reembolso pendente mantem a data e a forma originais.
-    const idsRepasse = corridasSelecionadas.filter(c => c.repasse_status !== 'pago').map(c => c.id)
-    if (idsRepasse.length > 0) {
-      const { error } = await supabase.from('corridas_empresa').update(patch).in('id', idsRepasse)
+    const devendo = corridasSelecionadas.filter(c => c.repasse_status !== 'pago')
+    const patch2 = { repasse2_status: patch.repasse_status, repasse2_data_pago: patch.repasse_data_pago, repasse2_forma_pagamento: patch.repasse_forma_pagamento }
+    for (const [lista, campos] of [[devendo.filter(c => !c.segundo), patch], [devendo.filter(c => c.segundo), patch2]] as const) {
+      const idsRepasse = lista.map(c => c.id)
+      if (idsRepasse.length === 0) continue
+      const { error } = await supabase.from('corridas_empresa').update(campos).in('id', lista.map(c => c.corridaId))
       if (error) { setLoteSalvando(false); alert('Erro ao marcar em lote: ' + error.message); return }
       setCorridas(prev => prev.map(c => idsRepasse.includes(c.id) ? { ...c, ...patch } : c))
     }

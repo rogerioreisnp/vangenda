@@ -72,8 +72,12 @@ export type VoucherAtendimento = {
   data_hora_termino?: string | null
   numero_voo?: string | null
   passageiros_nomes?: string[]     // opcional (P1 + adicionais)
+  // So no voucher do motorista: quem viaja, com telefone.
+  passageiros_contato?: { nome: string; telefone?: string | null }[]
   motorista?: VoucherMotorista | null
   observacoes?: string | null
+  // 2o motorista, o mesmo na ida e na volta.
+  motorista2?: VoucherMotorista | null
   descricao_servico?: string | null // narrativa longa (ex: "Me pegar no hotel...")
   trajetos?: { origem?: string | null; destino?: string | null }[] | null
   // Paradas intermediarias planejadas (Alexandre 2026-12-08): aparecem entre
@@ -108,6 +112,9 @@ export type VoucherProps = {
   // clientes finais dele pedem esse documento, e ele nao pode carregar as
   // observacoes internas). Default 'voucher' — nada muda pra quem ja usa.
   modo?: 'voucher' | 'nota_servico'
+  // Voucher que vai para o motorista (Junior, 2026-12-24): sem nenhum valor e
+  // sem o contato de quem contratou, mesma regra da mensagem do WhatsApp.
+  paraMotorista?: boolean
 }
 
 const fmtBRL = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -190,7 +197,7 @@ function tipoServicoLabel(t?: string | null): string {
   return 'Transfer'
 }
 
-export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: VoucherProps) {
+export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher', paraMotorista = false }: VoucherProps) {
   const ehNota = modo === 'nota_servico'
   const dataViagem = fmtData(atendimento.data_hora)
   const horaViagem = fmtHora(atendimento.data_hora)
@@ -204,6 +211,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
   // Motorista e veiculo: so no voucher. Ida e volta iguais viram uma linha so.
   const motIda = ehNota ? null : atendimento.motorista
   const motVolta = ehNota ? null : volta?.motorista
+  const mot2 = ehNota || !atendimento.motorista2?.nome ? null : atendimento.motorista2
   const mesmoMot = JSON.stringify(motIda ?? null) === JSON.stringify(motVolta ?? null)
   const motoristas = [
     { trecho: volta && !mesmoMot ? 'Ida' : '', m: motIda },
@@ -213,7 +221,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
   const totalReembolsos = reembolsos.reduce((s, r) => s + Number(r.valor), 0)
   const valorTotal = atendimento.valor + valorVolta + totalReembolsos
   // Situacao do pagamento: so no voucher; a nota de servico nao muda.
-  const pagto = ehNota ? null : atendimento.pagamento
+  const pagto = ehNota || paraMotorista ? null : atendimento.pagamento
   const falta = pagto ? Math.max(0, Math.round((valorTotal - pagto.pago) * 100) / 100) : 0
   // Excedentes ja estao dentro do valor de cada trecho: a linha do servico
   // mostra a base e a secao "Excedentes" mostra o resto. Total nao muda.
@@ -239,7 +247,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
         {/* Titulo Voucher */}
         <View style={s.faixa}>
           <Text style={s.faixaTitulo}>
-            {ehNota ? 'Nota de serviço' : 'Voucher de transporte'} {atendimento.numero ? `Nº ${atendimento.numero}` : ''}
+            {ehNota ? 'Nota de serviço' : paraMotorista ? 'Voucher do motorista' : 'Voucher de transporte'} {atendimento.numero ? `Nº ${atendimento.numero}` : ''}
           </Text>
           {atendimento.subtitulo_servico
             ? <Text style={s.faixaSub}>{atendimento.subtitulo_servico}</Text>
@@ -248,14 +256,24 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
               : null}
         </View>
 
-        {/* Cliente */}
-        <View style={{ marginBottom: 4 }}>
-          <Text style={{ ...s.label, marginBottom: 2 }}>Cliente: <Text style={s.valor}>{cliente.nome}</Text></Text>
-          {cliente.solicitante && <Text style={s.valor}>Solicitante: {cliente.solicitante}</Text>}
-          {cliente.endereco_linha && <Text style={s.valor}>{cliente.endereco_linha}</Text>}
-          {cliente.telefone && <Text style={s.valor}>Tel: {cliente.telefone}</Text>}
-          {cliente.email && <Text style={s.valor}>{cliente.email}</Text>}
-        </View>
+        {/* Cliente; no do motorista, quem viaja. */}
+        {paraMotorista ? (
+          <View style={{ marginBottom: 4 }}>
+            <Text style={{ ...s.label, marginBottom: 2 }}>Passageiros</Text>
+            {(atendimento.passageiros_contato || []).map((p, i) => (
+              <Text key={i} style={s.valor}>{p.nome}{p.telefone ? ` · ${p.telefone}` : ''}</Text>
+            ))}
+            {!atendimento.passageiros_contato?.length && <Text style={s.valor}>A confirmar com a empresa</Text>}
+          </View>
+        ) : (
+          <View style={{ marginBottom: 4 }}>
+            <Text style={{ ...s.label, marginBottom: 2 }}>Cliente: <Text style={s.valor}>{cliente.nome}</Text></Text>
+            {cliente.solicitante && <Text style={s.valor}>Solicitante: {cliente.solicitante}</Text>}
+            {cliente.endereco_linha && <Text style={s.valor}>{cliente.endereco_linha}</Text>}
+            {cliente.telefone && <Text style={s.valor}>Tel: {cliente.telefone}</Text>}
+            {cliente.email && <Text style={s.valor}>{cliente.email}</Text>}
+          </View>
+        )}
 
         {/* Informacoes basicas */}
         <View style={s.faixa}>
@@ -303,7 +321,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
         )}
 
         {/* Motorista e veiculo */}
-        {motoristas.length > 0 && (
+        {(motoristas.length > 0 || mot2) && (
           <View wrap={false}>
             <View style={s.faixa}><Text style={s.faixaTitulo}>Motorista e veículo</Text></View>
             <View style={s.bloco2col}>
@@ -327,6 +345,13 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
                 </View>
               ))}
             </View>
+            {mot2 && (
+              <View style={{ marginTop: 6 }}>
+                <Text style={s.label}>2º motorista: {mot2.nome}</Text>
+                {mot2.telefone && <Text style={s.valor}>Celular: {mot2.telefone}</Text>}
+                {mot2.cnh && <Text style={s.valor}>CNH: {mot2.cnh.numero}{mot2.cnh.vencimento ? ` · válida até ${fmtData(mot2.cnh.vencimento)}` : ''}</Text>}
+              </View>
+            )}
           </View>
         )}
 
@@ -334,7 +359,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
         <View style={s.faixa}>
           <View style={s.linha}>
             <Text style={s.faixaTitulo}>Serviços</Text>
-            <Text style={{ ...s.label, fontSize: 8 }}>Preço</Text>
+            {!paraMotorista && <Text style={{ ...s.label, fontSize: 8 }}>Preço</Text>}
           </View>
         </View>
         <View style={s.servicoLinha}>
@@ -347,7 +372,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
             )}
             {atendimento.numero_voo && <Text style={s.valor}>Voo: {atendimento.numero_voo}</Text>}
           </View>
-          <Text style={s.valor}>R$ {fmtBRL(baseIda)}</Text>
+          {!paraMotorista && <Text style={s.valor}>R$ {fmtBRL(baseIda)}</Text>}
         </View>
 
         {atendimento.descricao_servico && (
@@ -396,14 +421,14 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
                 <Text style={{ ...s.valor, marginTop: 2 }}>Data {fmtData(volta.data_hora)}</Text>
                 <Text style={s.valor}>Horário {fmtHora(volta.data_hora)}h</Text>
               </View>
-              {volta.valor != null && <Text style={s.valor}>R$ {fmtBRL(baseVolta)}</Text>}
+              {volta.valor != null && !paraMotorista && <Text style={s.valor}>R$ {fmtBRL(baseVolta)}</Text>}
             </View>
           </>
         )}
 
         {/* Excedentes lancados (hora parada, hora extra, km) — ja somados no
             total; aqui o cliente ve o que foi cobrado alem do contratado. */}
-        {(excIda.length > 0 || excVolta.length > 0) && (
+        {!paraMotorista && (excIda.length > 0 || excVolta.length > 0) && (
           <>
             <View style={s.faixa}>
               <View style={s.linha}>
@@ -425,7 +450,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
 
         {/* Reembolsos vinculados (estacionamento, pedagio...) — compoem a
             cobranca do cliente, por isso entram antes do Total. */}
-        {reembolsos.length > 0 && (
+        {!paraMotorista && reembolsos.length > 0 && (
           <>
             <View style={s.faixa}>
               <View style={s.linha}>
@@ -451,10 +476,12 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
         )}
 
         {/* Total */}
-        <View style={s.totalLinha}>
-          <Text style={s.totalLabel}>Total</Text>
-          <Text style={s.totalValor}>R$ {fmtBRL(valorTotal)}</Text>
-        </View>
+        {!paraMotorista && (
+          <View style={s.totalLinha}>
+            <Text style={s.totalLabel}>Total</Text>
+            <Text style={s.totalValor}>R$ {fmtBRL(valorTotal)}</Text>
+          </View>
+        )}
         {pagto && (
           <View style={{ paddingHorizontal: 6, paddingTop: 4 }} wrap={false}>
             <View style={s.linha}>
@@ -471,7 +498,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
         )}
 
         {/* Pagamento */}
-        {(empresa.chave_pix || empresa.banco_nome) && (
+        {!paraMotorista && (empresa.chave_pix || empresa.banco_nome) && (
           <>
             <View style={s.faixa}><Text style={s.faixaTitulo}>Pagamento</Text></View>
             <View style={s.bloco2col}>
@@ -514,7 +541,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
         )}
 
         {/* Assinatura */}
-        <Text style={s.agradecimento}>Sua confiança é o nosso sucesso, grato!</Text>
+        {!paraMotorista && <Text style={s.agradecimento}>Sua confiança é o nosso sucesso, grato!</Text>}
         {cidadeEmissao && (
           <Text style={s.cidadeData}>{cidadeEmissao}, {dataEmissao}</Text>
         )}

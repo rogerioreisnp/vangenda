@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { repasseDoSegundo } from '@/lib/segundo-motorista'
 import FotoPerfil from '@/components/FotoPerfil'
 import { format, addDays, subDays } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -73,36 +74,40 @@ export default function MotoristaHome() {
     const amanhaStr = format(addDays(agora, 1), 'yyyy-MM-dd')
     const ontemStr = format(subDays(agora, 1), 'yyyy-MM-dd')
 
-    const cols = 'id, origem, destino, data_hora, cliente_nome, passageiro1_nome, status, tipo_servico, data_hora_termino, valor_repasse_motorista, repasse_status'
+    // Principal ou 2º motorista. O 2º vê o repasse dele, nunca o do colega.
+    const meus = `motorista_id.eq.${motEmp.id},motorista2_id.eq.${motEmp.id}`
+    const comMeuRepasse = <T extends { motorista_id: string | null } & Parameters<typeof repasseDoSegundo>[0]>(l: T[] | null) =>
+      (l || []).map(c => c.motorista_id === motEmp.id ? c : { ...c, ...repasseDoSegundo(c) })
+    const cols = 'id, origem, destino, data_hora, cliente_nome, passageiro1_nome, status, tipo_servico, data_hora_termino, valor_repasse_motorista, repasse_status, motorista_id, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
 
     const [{ data: dOntem }, { data: dHoje }, { data: dAmanha }, { data: dProxima }, { data: dAndamento }] = await Promise.all([
       supabase.from('corridas_empresa').select(cols)
-        .eq('motorista_id', motEmp.id)
+        .or(meus)
         .gte('data_hora', `${ontemStr}T00:00:00`)
         .lte('data_hora', `${ontemStr}T23:59:59`)
         .neq('status', 'cancelada')
         .order('data_hora', { ascending: true }),
       supabase.from('corridas_empresa').select(cols)
-        .eq('motorista_id', motEmp.id)
+        .or(meus)
         .gte('data_hora', `${hojeStr}T00:00:00`)
         .lte('data_hora', `${hojeStr}T23:59:59`)
         .neq('status', 'cancelada')
         .order('data_hora', { ascending: true }),
       supabase.from('corridas_empresa').select(cols)
-        .eq('motorista_id', motEmp.id)
+        .or(meus)
         .gte('data_hora', `${amanhaStr}T00:00:00`)
         .lte('data_hora', `${amanhaStr}T23:59:59`)
         .neq('status', 'cancelada')
         .order('data_hora', { ascending: true }),
       supabase.from('corridas_empresa').select(cols)
-        .eq('motorista_id', motEmp.id)
+        .or(meus)
         .gte('data_hora', agora.toISOString())
         .in('status', ['confirmada', 'pendente'])
         .order('data_hora', { ascending: true })
         .limit(1)
         .maybeSingle(),
       supabase.from('corridas_empresa').select(cols)
-        .eq('motorista_id', motEmp.id)
+        .or(meus)
         .eq('status', 'em_andamento')
         .order('data_hora', { ascending: true })
         .limit(1)

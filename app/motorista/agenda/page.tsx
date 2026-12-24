@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
+import { repasseDoSegundo } from '@/lib/segundo-motorista'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { dataHoraBrasilia } from '@/lib/data-hora'
@@ -66,31 +67,35 @@ export default function MotoristaAgenda() {
       .maybeSingle()
     if (!motEmp) { setLoading(false); return }
 
-    const cols = 'id, origem, destino, data_hora, data_hora_termino, cliente_nome, passageiro1_nome, status, tipo_servico, valor_repasse_motorista, repasse_status'
+    // Principal ou 2º motorista. O 2º vê o repasse dele, nunca o do colega.
+    const meus = `motorista_id.eq.${motEmp.id},motorista2_id.eq.${motEmp.id}`
+    const comMeuRepasse = <T extends { motorista_id: string | null } & Parameters<typeof repasseDoSegundo>[0]>(l: T[] | null) =>
+      (l || []).map(c => c.motorista_id === motEmp.id ? c : { ...c, ...repasseDoSegundo(c) })
+    const cols = 'id, origem, destino, data_hora, data_hora_termino, cliente_nome, passageiro1_nome, status, tipo_servico, valor_repasse_motorista, repasse_status, motorista_id, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
     const agoraISO = new Date().toISOString()
 
     // 3 blocos ordenados: em_andamento no topo, futuras asc, passadas desc
     const [{ data: emAnd }, { data: futuras }, { data: passadas }] = await Promise.all([
       supabase.from('corridas_empresa').select(cols)
-        .eq('motorista_id', motEmp.id)
+        .or(meus)
         .eq('status', 'em_andamento')
         .order('data_hora', { ascending: true })
         .limit(50),
       supabase.from('corridas_empresa').select(cols)
-        .eq('motorista_id', motEmp.id)
+        .or(meus)
         .neq('status', 'em_andamento')
         .gte('data_hora', agoraISO)
         .order('data_hora', { ascending: true })
         .limit(150),
       supabase.from('corridas_empresa').select(cols)
-        .eq('motorista_id', motEmp.id)
+        .or(meus)
         .neq('status', 'em_andamento')
         .lt('data_hora', agoraISO)
         .order('data_hora', { ascending: false })
         .limit(100),
     ])
 
-    setCorridas([...(emAnd || []), ...(futuras || []), ...(passadas || [])] as Corrida[])
+    setCorridas(comMeuRepasse([...(emAnd || []), ...(futuras || []), ...(passadas || [])]) as Corrida[])
     setLoading(false)
   }
 

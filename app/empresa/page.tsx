@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { format, startOfMonth, endOfMonth, subDays, addDays } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { supabase } from '@/lib/supabase'
+import { repasseTotal } from '@/lib/segundo-motorista'
 import { buscarReceitasRotaFixa, receitasPorData } from '@/lib/receitas-rota-fixa'
 import { formatarTelefoneWhatsApp } from '@/lib/telefone'
 import NotificacoesStatus from '@/components/NotificacoesStatus'
@@ -264,7 +265,7 @@ export default function EmpresaPage() {
       const ha7 = format(subDays(agora, 6), 'yyyy-MM-dd')
       const hoje = format(agora, 'yyyy-MM-dd')
       const [{ data: corrData }, { data: despData }] = await Promise.all([
-        supabase.from('corridas_empresa').select('data_hora, valor, valor_repasse_motorista')
+        supabase.from('corridas_empresa').select('data_hora, valor, valor_repasse_motorista, valor_repasse_motorista2')
           .eq('empresa_id', eid).neq('status', 'cancelada')
           .gte('data_hora', `${ha7}T00:00:00`).lte('data_hora', `${hoje}T23:59:59`),
         supabase.from('despesas_empresa').select('data, valor')
@@ -278,7 +279,7 @@ export default function EmpresaPage() {
         const label = raw.charAt(0).toUpperCase() + raw.slice(1, 3)
         const corrDia = (corrData ?? []).filter(r => r.data_hora.slice(0, 10) === dStr)
         const receita = corrDia.reduce((s, r) => s + Number(r.valor), 0)
-        const repasse = corrDia.reduce((s, r) => s + (Number(r.valor_repasse_motorista) || 0), 0)
+        const repasse = corrDia.reduce((s, r) => s + repasseTotal(r), 0)
         const despesa = (despData ?? []).filter(d => d.data === dStr).reduce((s, d) => s + Number(d.valor), 0)
         pontos.push({ data: dStr, receita, despesa, repasse, label })
       }
@@ -288,7 +289,7 @@ export default function EmpresaPage() {
       const ini = format(startOfMonth(agora), 'yyyy-MM-dd')
       const fim = format(endOfMonth(agora), 'yyyy-MM-dd')
       const [{ data: corrData }, { data: despData }] = await Promise.all([
-        supabase.from('corridas_empresa').select('data_hora, valor, valor_repasse_motorista')
+        supabase.from('corridas_empresa').select('data_hora, valor, valor_repasse_motorista, valor_repasse_motorista2')
           .eq('empresa_id', eid).neq('status', 'cancelada')
           .gte('data_hora', `${ini}T00:00:00`).lte('data_hora', `${fim}T23:59:59`),
         supabase.from('despesas_empresa').select('data, valor')
@@ -306,7 +307,7 @@ export default function EmpresaPage() {
         const inRange = (dateStr: string) => { const day = +dateStr.slice(8, 10); return day >= s.ini && day <= s.fim }
         const corrSem = (corrData ?? []).filter(r => inRange(r.data_hora.slice(0, 10)))
         const receita = corrSem.reduce((sum, r) => sum + Number(r.valor), 0)
-        const repasse = corrSem.reduce((sum, r) => sum + (Number(r.valor_repasse_motorista) || 0), 0)
+        const repasse = corrSem.reduce((sum, r) => sum + repasseTotal(r), 0)
         const despesa = (despData ?? []).filter(d => inRange(d.data)).reduce((sum, d) => sum + Number(d.valor), 0)
         return { data: s.label, receita, despesa, repasse, label: s.label }
       })
@@ -316,7 +317,7 @@ export default function EmpresaPage() {
       const inicioAno = `${anoAtual}-01-01`
       const fimAno   = `${anoAtual}-12-31`
       const [{ data: corrData }, { data: despData }] = await Promise.all([
-        supabase.from('corridas_empresa').select('data_hora, valor, valor_repasse_motorista')
+        supabase.from('corridas_empresa').select('data_hora, valor, valor_repasse_motorista, valor_repasse_motorista2')
           .eq('empresa_id', eid).neq('status', 'cancelada')
           .gte('data_hora', `${inicioAno}T00:00:00`).lte('data_hora', `${fimAno}T23:59:59`),
         supabase.from('despesas_empresa').select('data, valor')
@@ -327,7 +328,7 @@ export default function EmpresaPage() {
         const prefix = `${anoAtual}-${String(idx + 1).padStart(2, '0')}`
         const corrMes = (corrData ?? []).filter(r => r.data_hora.startsWith(prefix))
         const receita = corrMes.reduce((s, r) => s + Number(r.valor), 0)
-        const repasse = corrMes.reduce((s, r) => s + (Number(r.valor_repasse_motorista) || 0), 0)
+        const repasse = corrMes.reduce((s, r) => s + repasseTotal(r), 0)
         const despesa = (despData ?? []).filter(d => d.data.startsWith(prefix)).reduce((s, d) => s + Number(d.valor), 0)
         return { data: prefix, receita, despesa, repasse, label }
       })

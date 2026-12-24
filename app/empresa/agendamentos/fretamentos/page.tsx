@@ -2,6 +2,7 @@
 import { fotosDoVeiculo, nomeVeiculo, type VeiculoFrota } from '@/lib/fotos-veiculo'
 import FotosVeiculo from '@/components/FotosVeiculo'
 import { dividirPago, jaPago, pagamentoJunto, reais, seloPagamento } from '@/lib/pagamento-corrida'
+import { repasseTotal, visaoDoSegundo } from '@/lib/segundo-motorista'
 import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
 import CampoValor from '@/components/CampoValor'
 import PagamentoParcial from '@/components/PagamentoParcial'
@@ -98,6 +99,13 @@ type Corrida = {
   repasse_status: 'a_pagar' | 'pago' | null
   repasse_data_pago: string | null
   repasse_forma_pagamento: string | null
+  // 2º motorista, opcional (ver lib/segundo-motorista.ts).
+  motorista2_id: string | null
+  valor_repasse_motorista2: number | null
+  repasse2_status: 'a_pagar' | 'pago' | null
+  repasse2_data_pago: string | null
+  repasse2_forma_pagamento: string | null
+  segundo?: true  // só na visão do 2º; não existe no banco
   observacoes: string | null
   anexo_observacoes_url: string | null
   // Pedido Julimar 2026-11-24: o gestor tambem acumula varios anexos; a lista
@@ -264,6 +272,10 @@ type FormCorrida = {
   pagador_repasse: 'empresa' | 'cliente'
   // Repasse da VOLTA de um par ida-volta. Em branco = mesmo valor da ida.
   valor_repasse_volta: string
+  tem_motorista2: boolean
+  motorista2_id: string
+  valor_repasse2: string
+  valor_repasse2_volta: string
   // Motorista da VOLTA de um par ida-volta. Em branco = mesmo motorista da ida.
   // Antes a edicao propagava o motorista_id da ida pra volta; quando o par
   // tinha motoristas diferentes, a volta era sobrescrita no save (relatado
@@ -329,6 +341,7 @@ const FORM_VAZIO: FormCorrida = {
   valor_repasse_motorista: '',
   pagador_repasse: 'empresa',
   valor_repasse_volta: '',
+  tem_motorista2: false, motorista2_id: '', valor_repasse2: '', valor_repasse2_volta: '',
   motorista_id_volta: '',
   veiculo: '',
   observacoes: '',
@@ -572,11 +585,22 @@ function QuadroExcedentes({ c, onPatch }: { c: Corrida; onPatch: (id: string, pa
 // Selo de repasse ao motorista pendente (Fase 3, 2026-09-22). So aparece
 // quando ha valor de repasse configurado (motorista parceiro/agregado) e
 // o gestor ainda nao marcou como pago. Nao aparece em cancelado/recusado.
-function badgeRepasse(c: { valor_repasse_motorista: number | null; repasse_status: string | null; status: string }): string | null {
+function badgeRepasse(c: { valor_repasse_motorista: number | null; repasse_status: string | null; valor_repasse_motorista2: number | null; repasse2_status: string | null; status: string }): string | null {
   if (c.status === 'cancelada' || c.status === 'recusada') return null
-  if (!c.valor_repasse_motorista || Number(c.valor_repasse_motorista) <= 0) return null
-  if (c.repasse_status === 'pago') return null
+  const deve = Number(c.valor_repasse_motorista) > 0 && c.repasse_status !== 'pago'
+  const deve2 = Number(c.valor_repasse_motorista2) > 0 && c.repasse2_status !== 'pago'
+  if (!deve && !deve2) return null
   return '🤝 Repasse pendente'
+}
+
+function LinhaRepasse2({ valor }: { valor: number }) {
+  if (!(valor > 0)) return null
+  return (
+    <div className="flex justify-between text-xs mt-0.5">
+      <span style={{ color: '#6B7280' }}>Repasse 2º motorista</span>
+      <span style={{ color: '#A32D2D' }}>− R$ {valor.toFixed(2).replace('.', ',')}</span>
+    </div>
+  )
 }
 
 type TipoMeta = { badge: string; bg: string; text: string; clienteLabel: string }
@@ -757,7 +781,7 @@ function agruparPares(corridas: Corrida[]): CorridaAgrupada[] {
 // a query inicial de carregarDados usa e o useEffect de "buscar passado
 // sob demanda" tambem — e tem que ser o mesmo string em ambos pra os
 // registros baterem.
-const COLS_CORRIDAS = 'id, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, embarcado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra, paradas_atendimento, pagador_repasse'
+const COLS_CORRIDAS = 'id, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, embarcado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra, paradas_atendimento, pagador_repasse, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
 
 export default function AgendamentosPage() {
   const searchParams = useSearchParams()
@@ -835,6 +859,8 @@ export default function AgendamentosPage() {
     setBaixaRepasseIncluirVolta(true)
     setBaixaRepasseIncluirReembolsos(true)
     setBaixaRepasseAberta(c)
+    // Reembolso é sempre do motorista principal: só ele lança despesa no app.
+    if (c.segundo) { setReembolsosMotoristaPend([]); return }
     // Busca despesas reembolsaveis pagas pelo motorista ainda nao reembolsadas
     // pra esta corrida e, se tiver volta, pra ela tambem. Se o par usuario
     // marca "incluir volta", o modal considera os reembolsos dos dois.
@@ -860,7 +886,7 @@ export default function AgendamentosPage() {
   // baixa nas duas juntas. Mesma ideia da baixa do pagamento do cliente:
   // cada ponta tem o proprio repasse_status (Julimar 2026-11-01).
   function voltaRepassePendente(c: Corrida): Corrida | null {
-    const v = voltaDaFicha
+    const v = voltaDaFicha && c.segundo ? visaoDoSegundo(voltaDaFicha) : voltaDaFicha
     if (!v || v.id === c.id) return null
     if (!(Number(v.valor_repasse_motorista) > 0) || v.repasse_status === 'pago') return null
     if (v.status === 'cancelada' || v.status === 'recusada') return null
@@ -870,8 +896,12 @@ export default function AgendamentosPage() {
   async function confirmarBaixaRepasse() {
     if (!baixaRepasseAberta) return
     setBaixaRepasseSalvando(true)
-    const patch = {
-      repasse_status: 'pago' as const,
+    const patch: Partial<Corrida> = baixaRepasseAberta.segundo ? {
+      repasse2_status: 'pago',
+      repasse2_data_pago: baixaRepasseData || null,
+      repasse2_forma_pagamento: baixaRepasseForma,
+    } : {
+      repasse_status: 'pago',
       repasse_data_pago: baixaRepasseData || null,
       repasse_forma_pagamento: baixaRepasseForma,
     }
@@ -929,7 +959,9 @@ export default function AgendamentosPage() {
 
   async function desfazerBaixaRepasse(c: Corrida) {
     if (!confirm(`Desfazer a baixa do repasse deste atendimento? Ele voltará a aparecer como "a pagar".`)) return
-    const patch = { repasse_status: 'a_pagar' as const, repasse_data_pago: null, repasse_forma_pagamento: null }
+    const patch: Partial<Corrida> = c.segundo
+      ? { repasse2_status: 'a_pagar', repasse2_data_pago: null, repasse2_forma_pagamento: null }
+      : { repasse_status: 'a_pagar', repasse_data_pago: null, repasse_forma_pagamento: null }
     const { error } = await supabase.from('corridas_empresa').update(patch).eq('id', c.id)
     if (error) { alert('Erro ao desfazer: ' + error.message); return }
     setCorridas(prev => prev.map(x => x.id === c.id ? { ...x, ...patch } : x))
@@ -1668,6 +1700,10 @@ export default function AgendamentosPage() {
       // Repasse da volta sempre com o valor gravado nela. Antes ficava em
       // branco quando igual ao da ida e, no duplicar, parecia que nao tinha
       // copiado (Julimar 2026-11-05). Em branco so quando a volta nao tem.
+      tem_motorista2: !!c.motorista2_id,
+      motorista2_id: c.motorista2_id || '',
+      valor_repasse2: paraCampo(c.valor_repasse_motorista2),
+      valor_repasse2_volta: paraCampo(volta?.valor_repasse_motorista2),
       valor_repasse_volta: paraCampo(baseRepasseVolta != null ? Math.max(0, baseRepasseVolta) : null),
       // Motorista da volta: enche se a linha da volta tiver um proprio e for
       // diferente do da ida. Se for igual, fica em branco pra manter a logica
@@ -1828,9 +1864,15 @@ export default function AgendamentosPage() {
     if (!form.horario) { setErro('Horário de saída é obrigatório'); return }
     const preco = lerValor(form.preco)
     if (isNaN(preco) || preco < 0) { setErro('Preço inválido. Exemplo: 1.200,00'); return }
+    const usa2 = tipoOperacao !== 'rota_fixa' && !!form.motorista_id && form.tem_motorista2
+    if (usa2 && !form.motorista2_id) { setErro('Escolha o 2º motorista ou toque em "Tirar"'); return }
+    if (usa2 && (form.motorista2_id === form.motorista_id || (form.ida_volta && form.motorista2_id === form.motorista_id_volta))) {
+      setErro('O 2º motorista precisa ser diferente do primeiro'); return
+    }
     for (const [nome, texto] of [
       ['Valor da volta', form.ida_volta ? form.preco_volta : ''],
       ['Valor de repasse', form.valor_repasse_motorista], ['Valor de repasse da volta', form.valor_repasse_volta],
+      ...(usa2 ? [['Valor do 2º motorista', form.valor_repasse2], ['Valor do 2º motorista na volta', form.valor_repasse2_volta]] : []),
       ['Valor da hora extra', form.exc_valor_hora_extra], ['Valor do km excedente', form.exc_valor_km], ['Valor da hora parada', form.exc_valor_hora_parada],
     ]) {
       if (texto.trim() && isNaN(lerValor(texto))) { setErro(`${nome} inválido. Exemplo: 1.200,00`); return }
@@ -1982,6 +2024,8 @@ export default function AgendamentosPage() {
         ? Math.max(0, lerValor(form.valor_repasse_motorista)) || null
         : null,
       pagador_repasse: form.pagador_repasse,
+      motorista2_id: usa2 ? form.motorista2_id : null,
+      valor_repasse_motorista2: usa2 && form.valor_repasse2.trim() ? lerValor(form.valor_repasse2) || null : null,
       observacoes: form.observacoes.trim() || null,
       // Lista nova de anexos (varios); legacy e zerada pra nao duplicar a
       // referencia — o form ja carregou o valor da legacy pro array na
@@ -1997,6 +2041,9 @@ export default function AgendamentosPage() {
     const repasseVolta = repasseVoltaTrim
       ? Math.max(0, lerValor(repasseVoltaTrim)) || null
       : camposComuns.valor_repasse_motorista
+    const repasse2Volta = usa2 && form.valor_repasse2_volta.trim()
+      ? lerValor(form.valor_repasse2_volta) || null
+      : camposComuns.valor_repasse_motorista2
 
     // Condicoes de excedente desta contratacao (Julimar 2026-11-19). Tudo vazio
     // = atendimento sem excedente. O que ja foi lancado (aplicado) e preservado
@@ -2094,6 +2141,10 @@ export default function AgendamentosPage() {
         updateFields.motorista_visto_em = null
         updateFields.motorista_confirmado_em = null
       }
+      // Trocou o 2º motorista: a baixa era do anterior.
+      const motorista2Mudou = camposComuns.motorista2_id !== (corridaEditando.motorista2_id ?? null)
+      const zeraBaixa2 = { repasse2_status: null, repasse2_data_pago: null, repasse2_forma_pagamento: null }
+      if (motorista2Mudou) Object.assign(updateFields, zeraBaixa2)
 
       // Se motorista mudou (ou nunca teve veiculo definido pra esse
       // motorista — ex: atendimento criado por aqui, que nao tem campo de
@@ -2128,6 +2179,12 @@ export default function AgendamentosPage() {
           camposComuns.destino as string,
           updateFields.data_hora as string,
           camposComuns.tipo_servico as string | null,
+        )
+      }
+      if (motorista2Mudou && camposComuns.motorista2_id) {
+        notificarMotoristaAtribuido(
+          camposComuns.motorista2_id, corridaEditando.id, camposComuns.origem as string,
+          camposComuns.destino as string, updateFields.data_hora as string, camposComuns.tipo_servico as string | null,
         )
       }
       // Reagenda o lembrete sempre que editar — horario ou motorista podem
@@ -2168,6 +2225,9 @@ export default function AgendamentosPage() {
           passageiros_adicionais: camposComuns.passageiros_adicionais,
           tipo_servico: camposComuns.tipo_servico,
           valor_repasse_motorista: repasseVolta,
+          motorista2_id: camposComuns.motorista2_id,
+          valor_repasse_motorista2: repasse2Volta,
+          ...(voltaOriginal && camposComuns.motorista2_id !== (voltaOriginal.motorista2_id ?? null) ? zeraBaixa2 : {}),
           // Mesma regra do repasse: pagador vale pro par inteiro (Alexandre
           // 2026-12-08). Se o cliente paga direto na ida, paga direto na volta.
           pagador_repasse: form.pagador_repasse,
@@ -2319,6 +2379,7 @@ export default function AgendamentosPage() {
           motorista_id: motoristaVoltaId,
           veiculo_atribuido: veiculoPadraoVolta,
           valor_repasse_motorista: repasseVolta,
+          valor_repasse_motorista2: repasse2Volta,
           observacoes: form.observacoes_volta.trim() || null,
           anexos_observacoes_urls: form.anexos_observacoes_volta_urls.length > 0 ? form.anexos_observacoes_volta_urls : null,
           anexo_observacoes_url: null,
@@ -2350,6 +2411,12 @@ export default function AgendamentosPage() {
           idaInserida.destino as string,
           idaInserida.data_hora as string,
           idaInserida.tipo_servico as string | null,
+        )
+      }
+      if (idaInserida && camposComuns.motorista2_id) {
+        notificarMotoristaAtribuido(
+          camposComuns.motorista2_id, idaInserida.id as string, idaInserida.origem as string,
+          idaInserida.destino as string, idaInserida.data_hora as string, idaInserida.tipo_servico as string | null,
         )
       }
       if (voltaInserida?.motorista_id && voltaInserida.motorista_id !== idaInserida?.motorista_id) {
@@ -2423,6 +2490,7 @@ export default function AgendamentosPage() {
   // "Iniciar corrida".
   async function atribuirMotoristaInline(c: Corrida, novoMotoristaId: string, novoVeiculo: string = '') {
     if (novoMotoristaId === (c.motorista_id ?? '') && novoVeiculo === (c.veiculo_atribuido ?? '')) return
+    if (novoMotoristaId && novoMotoristaId === c.motorista2_id) { alert('Este já é o 2º motorista deste atendimento. Para trocar os dois, toque em Editar.'); return }
     setConfirmandoFicha(true)
     const motoristaNovo = motoristasOpcoes.find(m => m.id === novoMotoristaId) ?? null
     const motoristaMudou = !!novoMotoristaId && novoMotoristaId !== c.motorista_id
@@ -2717,6 +2785,10 @@ export default function AgendamentosPage() {
     setVoltaDaFicha(prev => prev && prev.id === id ? { ...prev, ...patch } : prev)
   }
 
+  function nomeDoSegundo(c: Corrida): string | null {
+    return c.motorista2_id ? motoristaInfo({ ...c, motoristas_empresa: null }, c.motorista2_id)?.nome ?? null : null
+  }
+
   function opcaoMotoristaDesativado(motoristaId: string) {
     const m = motoristaId ? motoristasInativos.find(x => x.id === motoristaId) : null
     return m ? <option value={m.id}>{m.nome} (desativado)</option> : null
@@ -2822,6 +2894,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
       }
       if (motorista.telefone) msg += `\n📞 *Tel motorista:*\n${motorista.telefone}`
     }
+    const outro = c.motorista2_id && c.motorista2_id !== motoristaId ? motoristaInfo({ ...c, motoristas_empresa: null }, c.motorista2_id) : null
+    if (outro) msg += `\n\n🚗 *${c.segundo ? 'Motorista principal' : '2º motorista'}:*\n${outro.nome}${outro.telefone ? `\n📞 ${outro.telefone}` : ''}`
     if (c.retorno_data) {
       const retData = `${c.retorno_data.slice(8,10)}/${c.retorno_data.slice(5,7)}/${c.retorno_data.slice(0,4)}`
       msg += `\n\n🔄 *Retorno:*\n${retData}${c.retorno_horario ? ` às ${c.retorno_horario.slice(0,5)}` : ''}`
@@ -2988,6 +3062,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
   }
 
   async function marcarEmAndamento(c: Corrida, motoristaId: string, kmInicial: number | null) {
+    if (motoristaId && motoristaId === c.motorista2_id) { alert('Este já é o 2º motorista deste atendimento. Para trocar os dois, toque em Editar.'); return }
     setConfirmandoFicha(true)
     const agora = new Date().toISOString()
     const upd: Record<string, unknown> = { status: 'em_andamento', iniciado_em: agora }
@@ -3531,7 +3606,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               if (grupo.tipo === 'simples') {
                 const c = grupo.corrida
                 const cor = STATUS_COR[c.status] ?? STATUS_COR.confirmada
-                const nomeMotorista = c.motoristas_empresa?.nome ?? null
+                const nomeMotorista = [c.motoristas_empresa?.nome, nomeDoSegundo(c)].filter(Boolean).join(' e ') || null
                 const tm = tipoMeta(c.tipo_servico)
                 // Detecta ida-e-volta feito pelo LINK PUBLICO — nao gera 2 linhas
                 // separadas (que agruparPares detectaria), so preenche retorno_*
@@ -3667,7 +3742,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               const statusKey = statusPar(ida, volta)
               const cor = STATUS_COR[statusKey] ?? STATUS_COR.confirmada
               const valorTotal = Number(ida.valor) + Number(volta.valor)
-              const nomeMotorista = ida.motoristas_empresa?.nome ?? volta.motoristas_empresa?.nome ?? null
+              const nomeMotorista = [ida.motoristas_empresa?.nome ?? volta.motoristas_empresa?.nome, nomeDoSegundo(ida)].filter(Boolean).join(' e ') || null
               const idsCancelar = [ida, volta].filter(c => c.status === 'confirmada').map(c => c.id)
               const tmPar = tipoMeta(ida.tipo_servico)
 
@@ -3954,7 +4029,14 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               data_hora_termino: c.data_hora_termino,
               numero_voo: c.numero_voo,
               passageiros_nomes: passageiros,
+              passageiros_contato: [
+                { nome: c.passageiro1_nome, telefone: c.passageiro1_telefone },
+                { nome: c.nome_passageiro2, telefone: c.telefone_passageiro2 },
+                ...(c.passageiros_adicionais || []),
+              ].flatMap(p => p?.nome ? [{ nome: p.nome, telefone: p.telefone || null }] : []),
               motorista: motoristaDoc(c),
+              // O carro é um só: já sai no motorista principal.
+              motorista2: (m => m && { ...m, veiculo: null, fotos: [] })(c.motorista2_id ? motoristaDoc(visaoDoSegundo(c)) : null),
               observacoes: c.observacoes,
               descricao_servico: null,
               trajetos: (c.trajetos as any) || null,
@@ -4049,7 +4131,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
           // Fallback 100% se nao houver pct (nao deveria acontecer).
           total_repasse: Math.round(Number(i.total) * (Number(c.excedentes?.condicoes?.pct_repasse ?? 0) || 100) / 100 * 100) / 100,
         }))
-        const reembolsosPagos = reembolsosMotoristaPagosFicha.filter(r => r.corrida_id === c.id).map(r => ({
+        const reembolsosPagos = reembolsosMotoristaPagosFicha.filter(r => !c.segundo && r.corrida_id === c.id).map(r => ({
           descricao: r.categoria + (r.descricao ? ` — ${r.descricao}` : ''),
           valor: Number(r.valor) || 0,
           data: r.data,
@@ -4542,14 +4624,15 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   (lanche, cafe...) descontados do lucro real. */}
               {(() => {
                 const repasse = Number(corridaFicha.valor_repasse_motorista) || 0
+                const repasse2 = Number(corridaFicha.valor_repasse_motorista2) || 0
                 // Reembolsos ao motorista pendentes somam aqui tambem — o
                 // valor que o motorista vai receber inclui o que ele pagou do
                 // bolso (Julimar 2026-11-25). Se ja foi reembolsado, nao entra.
                 const reembMot = somaReembolsoPendente(corridaFicha.id)
                 const gastos = gastosFicha.filter(g => g.corrida_id === corridaFicha.id)
                 const totalGastos = gastos.reduce((s, g) => s + Number(g.valor), 0)
-                if (repasse === 0 && totalGastos === 0) return null
-                const lucro = Number(corridaFicha.valor) - repasse - reembMot - totalGastos
+                if (repasse === 0 && repasse2 === 0 && totalGastos === 0) return null
+                const lucro = Number(corridaFicha.valor) - repasse - repasse2 - reembMot - totalGastos
                 return (
                   <div className="mt-1.5 rounded-lg p-2" style={{ background: '#F5F6F8' }}>
                     {repasse > 0 && (
@@ -4576,6 +4659,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                         </span>
                       </div>
                     )}
+                    <LinhaRepasse2 valor={repasse2} />
                     {gastos.map(g => (
                       <div key={g.id} className="flex justify-between text-xs mt-0.5" title={g.descricao || ''}>
                         <span style={{ color: '#6B7280' }} className="truncate pr-2">
@@ -4779,12 +4863,13 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                     onde dar baixa (Julimar 2026-11-01). */}
                 {!vCancelada && voltaDaFicha.status !== 'recusada' && (() => {
                   const repasseV = Number(voltaDaFicha.valor_repasse_motorista) || 0
+                  const repasse2V = Number(voltaDaFicha.valor_repasse_motorista2) || 0
                   const reembV = somaReembolsoPendente(voltaDaFicha.id)
                   const gastosV = gastosFicha.filter(g => g.corrida_id === voltaDaFicha.id)
                   const totalGastosV = gastosV.reduce((s, g) => s + Number(g.valor), 0)
-                  if (repasseV === 0 && totalGastosV === 0) return null
+                  if (repasseV === 0 && repasse2V === 0 && totalGastosV === 0) return null
                   const valorV = Number(voltaDaFicha.valor) || 0
-                  const lucroV = valorV - repasseV - reembV - totalGastosV
+                  const lucroV = valorV - repasseV - repasse2V - reembV - totalGastosV
                   return (
                     <div className="mt-2 rounded-lg p-2" style={{ background: '#F5F6F8' }}>
                       {repasseV > 0 && (
@@ -4811,6 +4896,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                           </span>
                         </div>
                       )}
+                      <LinhaRepasse2 valor={repasse2V} />
                       {gastosV.map(g => (
                         <div key={g.id} className="flex justify-between text-xs mt-0.5" title={g.descricao || ''}>
                           <span style={{ color: '#6B7280' }} className="truncate pr-2">
@@ -4895,7 +4981,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
             {voltaDaFicha && (() => {
               const calcLucro = (c: Corrida): number | null => {
                 if (c.status === 'cancelada' || c.status === 'recusada') return null
-                const repasse = Number(c.valor_repasse_motorista) || 0
+                const repasse = repasseTotal(c)
                 const reemb = somaReembolsoPendente(c.id)
                 const gastos = gastosFicha.filter(g => g.corrida_id === c.id)
                 const totalGastos = gastos.reduce((s, g) => s + Number(g.valor), 0)
@@ -5226,6 +5312,65 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 )}
               </div>
             )}
+
+            {/* 2º motorista: contato, valor e baixa dele, separados do principal. */}
+            {corridaFicha.motorista2_id && (() => {
+              const c2 = visaoDoSegundo(corridaFicha)
+              const v2 = voltaDaFicha?.motorista2_id ? visaoDoSegundo(voltaDaFicha) : null
+              const m = motoristaInfo(c2, c2.motorista_id ?? '')
+              const trechos = [{ c: c2, nome: v2 ? 'Ida' : '' }, ...(v2 ? [{ c: v2, nome: 'Volta' }] : [])]
+                .filter(t => Number(t.c.valor_repasse_motorista) > 0 && t.c.status !== 'cancelada' && t.c.status !== 'recusada')
+              const devendo = trechos.filter(t => t.c.repasse_status !== 'pago')
+              return (
+                <div className="bg-white rounded-2xl p-4 border border-gray-100 flex flex-col gap-2">
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">🚗 2º motorista</p>
+                  <div>
+                    <p className="text-sm font-bold text-gray-800">{m?.nome || 'Motorista não encontrado'}</p>
+                    {m?.telefone && <p className="text-xs text-gray-600 mt-0.5">📞 {m.telefone}</p>}
+                  </div>
+                  {trechos.map(({ c: t, nome }) => (
+                    <div key={t.id} className="rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      style={{ background: t.repasse_status === 'pago' ? '#F0FDF4' : '#F5F6F8' }}>
+                      <span style={{ color: t.repasse_status === 'pago' ? '#166534' : '#374151' }}>
+                        {nome && `${nome}: `}<b>{reais(Number(t.valor_repasse_motorista))}</b>
+                        {t.repasse_status === 'pago'
+                          ? ` · ✓ pago${t.repasse_data_pago ? ` em ${t.repasse_data_pago.split('-').reverse().join('/')}` : ''}`
+                          : ' · a pagar'}
+                      </span>
+                      {t.repasse_status === 'pago' && (
+                        <button onClick={() => desfazerBaixaRepasse(t)} className="font-semibold underline text-gray-600 shrink-0">desfazer</button>
+                      )}
+                    </div>
+                  ))}
+                  {devendo.length > 0 && (
+                    <button onClick={() => abrirBaixaRepasse(devendo[0].c)}
+                      className="w-full py-2.5 rounded-xl text-xs font-bold border"
+                      style={{ background: '#E1F5EE', color: '#0F6E56', borderColor: '#9FE1CB' }}>
+                      ✓ Marcar repasse do 2º como pago
+                    </button>
+                  )}
+                  {trechos.length > 0 && m && (
+                    <button onClick={() => setRepasseAberto(trechos[0].c)}
+                      className="w-full py-2.5 rounded-xl text-xs font-bold border"
+                      style={{ background: '#F0F4FA', color: '#1D4ED8', borderColor: '#BFDBFE' }}>
+                      🤝 Recibo de repasse do 2º{trechos[0].nome ? ` (${trechos[0].nome.toLowerCase()})` : ''}
+                    </button>
+                  )}
+                  {corridaFicha.status !== 'cancelada' && corridaFicha.status !== 'concluida' && m && (
+                    <button onClick={() => enviarWhatsAppMotorista(c2, c2.motorista_id ?? '', v2 ? 'ida' : undefined, veiculoFicha)}
+                      className="w-full py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: '#25D366' }}>
+                      💬 Enviar ficha ao 2º motorista{v2 ? ' (ida)' : ''}
+                    </button>
+                  )}
+                  {v2 && v2.status !== 'cancelada' && v2.status !== 'concluida' && m && (
+                    <button onClick={() => enviarWhatsAppMotorista(v2, v2.motorista_id ?? '', 'volta', veiculoFichaVolta)}
+                      className="w-full py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: '#25D366' }}>
+                      💬 Enviar ficha ao 2º motorista (volta)
+                    </button>
+                  )}
+                </div>
+              )
+            })()}
 
             {/* Ações — Pendente: confirmar com cliente */}
             {corridaFicha.status === 'pendente' && (
@@ -5777,7 +5922,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                       preco_volta: '', observacoes_volta: '',
                       anexos_observacoes_volta_urls: [],
                       km_inicial_volta: '', km_final_volta: '',
-                      valor_repasse_volta: '',
+                      valor_repasse_volta: '', valor_repasse2_volta: '',
                     }
                   }
                   return { ...f, tipo_servico: tipo }
@@ -5990,6 +6135,65 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 </p>
               </Campo>
             )}
+
+            {/* 2º motorista, opcional (Júnior, 2026-12-24): viagem longa vai com
+                dois, cada um com o seu valor. Os mesmos na ida e na volta. */}
+            {tipoOperacao !== 'rota_fixa' && form.motorista_id && !form.tem_motorista2 && (
+              <button type="button" onClick={() => setForm(f => ({ ...f, tem_motorista2: true }))}
+                className="w-full py-2.5 rounded-xl text-xs font-semibold border"
+                style={{ background: '#fff', color: '#0F6E56', borderColor: '#9FE1CB', borderStyle: 'dashed' }}>
+                + Adicionar 2º motorista (opcional)
+              </button>
+            )}
+            {tipoOperacao !== 'rota_fixa' && form.motorista_id && form.tem_motorista2 && (() => {
+              const par = form.ida_volta && (!corridaEditando || !!voltaIdEditando)
+              const ida2 = lerValor(form.valor_repasse2) || 0
+              const volta2 = form.valor_repasse2_volta.trim() ? lerValor(form.valor_repasse2_volta) || 0 : ida2
+              return (
+                <div className="rounded-2xl p-3 flex flex-col gap-3" style={{ background: '#F0FAF6', border: '1px solid #9FE1CB' }}>
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-semibold" style={{ color: '#085041' }}>🚗 2º motorista</p>
+                    <button type="button" className="text-xs font-semibold underline" style={{ color: '#A32D2D' }}
+                      onClick={() => setForm(f => ({ ...f, tem_motorista2: false, motorista2_id: '', valor_repasse2: '', valor_repasse2_volta: '' }))}>
+                      Tirar
+                    </button>
+                  </div>
+                  <Campo label={par ? 'Nome (vai na ida e na volta)' : 'Nome'}>
+                    <select value={form.motorista2_id} className="campo-input"
+                      onChange={e => {
+                        const id = e.target.value
+                        const pct = motoristasOpcoes.find(m => m.id === id)
+                        const valor = lerValor(form.preco) || 0
+                        const auto = pct?.percentual_repasse && (pct.modo_repasse ?? 'percentual') === 'percentual' && valor > 0
+                          ? paraCampo(valor * pct.percentual_repasse / 100) : ''
+                        setForm(f => ({ ...f, motorista2_id: id, valor_repasse2: f.valor_repasse2 || auto }))
+                      }}>
+                      <option value="">Selecione...</option>
+                      {opcaoMotoristaDesativado(form.motorista2_id)}
+                      {motoristasOpcoes.filter(m => m.id !== form.motorista_id && m.id !== form.motorista_id_volta)
+                        .map(m => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                    </select>
+                  </Campo>
+                  <Campo label={par ? 'Valor para ele — ida (R$)' : 'Valor para ele (R$)'}>
+                    <CampoValor value={form.valor_repasse2} placeholder="Ex: 350,00"
+                      onChange={v => setForm(f => ({ ...f, valor_repasse2: v }))} />
+                  </Campo>
+                  {par && (
+                    <Campo label="Valor para ele — volta (R$)">
+                      <CampoValor value={form.valor_repasse2_volta}
+                        placeholder={form.valor_repasse2 ? `Mesmo da ida (R$ ${form.valor_repasse2})` : 'Mesmo da ida'}
+                        onChange={v => setForm(f => ({ ...f, valor_repasse2_volta: v }))} />
+                    </Campo>
+                  )}
+                  {par && ida2 + volta2 > 0 && (
+                    <div className="rounded-xl px-3 py-2 flex items-center justify-between" style={{ background: '#E1F5EE' }}>
+                      <span className="text-xs font-medium" style={{ color: '#085041' }}>Total para ele (ida + volta)</span>
+                      <span className="text-sm font-bold" style={{ color: '#0F6E56' }}>{reais(ida2 + volta2)}</span>
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
 
             {/* Excedentes da contratacao (Julimar 2026-11-19): transfer cobra
                 hora parada passada a tolerancia; diaria/city tour cobra hora

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { repasseDoSegundo, type CamposSegundo } from '@/lib/segundo-motorista'
 import { cabecalhoComLogin } from '@/lib/cabecalho-login'
 import { formatarTelefoneWhatsApp } from '@/lib/telefone'
 import { format } from 'date-fns'
@@ -44,6 +45,7 @@ type Corrida = {
   status: string
   tipo_servico: string | null
   motorista_id: string | null
+  motorista2_id: string | null
   km_inicial: number | null
   km_final: number | null
   iniciado_em: string | null
@@ -174,7 +176,9 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
       .eq('id', params.id)
       .maybeSingle()
     if (data) {
-      const corrida = data as Corrida
+      // O 2º motorista vê o repasse dele no lugar do repasse do principal.
+      const corrida = (motEmp && data.motorista_id !== motEmp.id && data.motorista2_id === motEmp.id
+        ? { ...data, ...repasseDoSegundo(data as CamposSegundo) } : data) as Corrida
       setC(corrida)
       setObservacaoMotorista(corrida.observacao_motorista || '')
       setAnexosExistentes(listarAnexosMotorista(corrida))
@@ -408,6 +412,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
   // da mesma empresa o motorista pode ver corridas atribuídas a outros.
   // Aqui só bloqueia o botão de ação (nada de finalizar corrida de colega).
   const eDele = motEmpresaId != null && c.motorista_id === motEmpresaId
+  const eSegundo = !eDele && motEmpresaId != null && c.motorista2_id === motEmpresaId
 
   const st = STATUS_META[c.status] ?? { bg: '#F3F4F6', text: '#6B7280', label: c.status }
   const ehDispose = ehServicoDispose(c.tipo_servico)
@@ -1005,7 +1010,14 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
           </div>
         )}
 
-        {!eDele && (
+        {eSegundo && (
+          <div className="rounded-xl px-4 py-3 border" style={{ background: '#E1F5EE', borderColor: '#9FE1CB' }}>
+            <p className="text-xs" style={{ color: '#085041' }}>
+              🚗 Você é o <strong>2º motorista</strong> deste atendimento. Quem inicia e finaliza é o motorista principal.
+            </p>
+          </div>
+        )}
+        {!eDele && !eSegundo && (
           <div className="rounded-xl px-4 py-3 border" style={{ background: '#FFF7ED', borderColor: '#FED7AA' }}>
             <p className="text-xs" style={{ color: '#9A3412' }}>
               ℹ️ Este atendimento não está atribuído a você. Você pode ver os dados, mas só o motorista atribuído pode iniciar/finalizar.

@@ -208,6 +208,20 @@ export const DUVIDAS: Duvida[] = [
     link: { href: '/empresa/agendamentos/fretamentos?nova=1', texto: 'Criar uma corrida' },
   },
   {
+    id: 'segundo-motorista', tema: 'corridas', so: 'transfer',
+    pergunta: 'Como coloco dois motoristas na mesma viagem?',
+    busca: 'segundo 2 dois motoristas revezar viagem longa diaria freelance repasse',
+    passos: [
+      'No atendimento, escolha o motorista principal.',
+      'Toque em "+ Adicionar 2º motorista (opcional)".',
+      'Escolha o nome e digite o valor dele.',
+      'Salve. O nome sai na ficha e no voucher.',
+      'O pagamento de cada um fica separado em "Financeiro", na aba "Repasse".',
+    ],
+    dica: 'Quem inicia e finaliza a viagem no aplicativo é o motorista principal.',
+    link: { href: '/empresa/agendamentos/fretamentos', texto: 'Ir para Corridas' },
+  },
+  {
     id: 'ida-volta', tema: 'corridas', so: 'transfer',
     pergunta: 'Como faço uma corrida de ida e volta?',
     busca: 'retorno duas viagens',
@@ -473,13 +487,14 @@ export const DUVIDAS: Duvida[] = [
   // ── Documentos (transfer) ──
   {
     id: 'voucher', tema: 'documentos', so: 'transfer',
-    pergunta: 'Como envio o voucher ao cliente?',
-    busca: 'comprovante reserva pdf nota de servico cnh habilitacao motorista placa',
+    pergunta: 'Como envio o voucher ao cliente ou ao motorista?',
+    busca: 'sem valor comprovante reserva pdf nota de servico cnh habilitacao motorista placa',
     passos: [
       'Em "Corridas", toque em "Ver ficha" no atendimento.',
       'Toque em "Gerar voucher PDF".',
+      'Escolha "Para o cliente", com os valores, ou "Para o motorista", sem nenhum valor.',
       'Se o cliente pedir a habilitação do motorista, marque "Incluir a CNH do motorista".',
-      'Compartilhe o arquivo com o cliente.',
+      'Compartilhe o arquivo.',
     ],
     dica: 'A "nota de serviço" é parecida com o voucher, para o cliente que pede esse documento.',
     link: { href: '/empresa/agendamentos/fretamentos', texto: 'Ir para Corridas' },
