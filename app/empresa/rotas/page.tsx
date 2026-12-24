@@ -1,4 +1,6 @@
 'use client'
+import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
+import CampoValor from '@/components/CampoValor'
 import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
@@ -203,7 +205,7 @@ export default function RotasPage() {
       origem: r.origem,
       destino: r.destino,
       distancia_km: r.distancia_km != null ? String(r.distancia_km) : '',
-      preco: r.preco ? String(r.preco) : '',
+      preco: r.preco ? paraCampo(r.preco) : '',
       motorista_id: r.motorista_id || '',
       veiculo_placa: r.veiculo_placa || '',
     })
@@ -219,7 +221,7 @@ export default function RotasPage() {
     // Preco e opcional: muitos gestores negociam valor por cliente, nao por
     // rota, e nesse caso o preco nao deve aparecer pro cliente no link
     // publico. Deixando em branco, salva 0 e a exibicao do valor fica oculta.
-    const precoNum = form.preco.trim() ? parseFloat(form.preco) : 0
+    const precoNum = form.preco.trim() ? lerValor(form.preco) : 0
     if (isNaN(precoNum) || precoNum < 0) {
       setErro('Preço inválido')
       return
@@ -231,7 +233,7 @@ export default function RotasPage() {
     const payload = {
       origem: form.origem.trim(),
       destino: form.destino.trim(),
-      distancia_km: form.distancia_km.trim() ? parseInt(form.distancia_km) || null : null,
+      distancia_km: form.distancia_km.trim() ? Math.round(lerNumero(form.distancia_km)) || null : null,
       preco: precoNum,
       motorista_id: form.motorista_id || null,
       veiculo_placa: form.veiculo_placa.trim() || null,
@@ -1275,9 +1277,8 @@ export default function RotasPage() {
                 placeholder="Ex: 25" className="campo-input" min={0} />
             </Campo>
             <Campo label="Preço (R$) — opcional">
-              <input type="number" step="0.01" value={form.preco}
-                onChange={e => setForm(f => ({ ...f, preco: e.target.value }))}
-                placeholder="Deixe em branco se o valor variar por cliente" className="campo-input" min={0} />
+              <CampoValor value={form.preco} onChange={v => setForm(f => ({ ...f, preco: v }))}
+                placeholder="Deixe em branco se o valor variar por cliente" />
               <p className="text-xs mt-1.5" style={{ color: '#6B7280' }}>
                 ℹ️ Se você negocia o valor caso a caso, deixe em branco — assim o preço não aparece pro cliente no link público.
               </p>

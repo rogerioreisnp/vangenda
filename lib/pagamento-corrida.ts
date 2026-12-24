@@ -1,7 +1,7 @@
 type Trecho = { status: string; status_pagamento: string | null; valor: number | string | null; valor_recebido: number | string | null }
 
 const centavos = (n: unknown) => Math.round((Number(n) || 0) * 100)
-export const reais = (n: number) => 'R$ ' + n.toFixed(2).replace('.', ',')
+export const reais = (n: number) => 'R$ ' + n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const vale = (c: Trecho) => c.status !== 'cancelada' && c.status !== 'recusada'
 // Corrida antiga concluída sem status de pagamento conta como recebida (mesma
 // regra do formulário de edição).
@@ -14,19 +14,27 @@ export function jaPago(c: Trecho): number {
   return 0
 }
 
+/**
+ * Na edição de ida e volta, o valor recebido do formulário vale para os dois
+ * trechos? Não, se a volta foi cancelada ou já foi quitada separada da ida.
+ */
+export function pagamentoJunto(ida: Trecho, volta: Trecho): boolean {
+  return vale(volta) && (!recebida(volta) || recebida(ida))
+}
+
 /** Trechos em que ainda cabe registrar pagamento. */
 export function emAberto<T extends Trecho>(trechos: (T | null | undefined)[]): T[] {
   return trechos.filter((c): c is T => !!c && vale(c) && !recebida(c) && centavos(c.valor) > 0)
 }
 
-/** Selo da lista e da ficha: vermelho enquanto falta pagar, verde quando quitou. */
-export function seloPagamento(...trechos: Trecho[]): { texto: string; pago: boolean } | null {
+/** Selo da lista: vermelho sem pagamento, amarelo com uma parte paga, verde quando quitou. */
+export function seloPagamento(...trechos: Trecho[]): { texto: string; pago: boolean; parcial: boolean } | null {
   const ativos = trechos.filter(vale)
   if (!ativos.some(c => c.status_pagamento)) return null
   const pago = ativos.reduce((s, c) => s + centavos(jaPago(c)), 0)
   const falta = ativos.reduce((s, c) => s + centavos(c.valor), 0) - pago
-  if (ativos.every(recebida) || (pago > 0 && falta <= 0)) return { texto: '✓ Pago', pago: true }
-  return { texto: pago > 0 ? `💰 Falta ${reais(falta / 100)}` : '💰 Aguardando pagamento', pago: false }
+  if (ativos.every(recebida) || (pago > 0 && falta <= 0)) return { texto: '✓ Pago', pago: true, parcial: false }
+  return { texto: pago > 0 ? `💰 Falta ${reais(falta / 100)}` : '💰 Aguardando pagamento', pago: false, parcial: pago > 0 }
 }
 
 /** Divide o que foi pago entre ida e volta, na proporção do valor de cada uma. */

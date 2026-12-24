@@ -537,7 +537,7 @@ export const DUVIDAS: Duvida[] = [
   {
     id: 'pagamento-parcial', tema: 'financeiro', so: 'transfer',
     pergunta: 'O cliente pagou só uma parte (sinal). O que eu faço?',
-    busca: 'metade 50% cinquenta entrada adiantamento restante falta pagar reserva vermelho verde parcial',
+    busca: 'metade 50% cinquenta entrada adiantamento restante falta pagar reserva vermelho amarelo verde parcial',
     passos: [
       'Em "Corridas", abra a ficha do atendimento.',
       'Toque em "Recebi só uma parte".',
@@ -545,7 +545,7 @@ export const DUVIDAS: Duvida[] = [
       'Se quiser, coloque a data combinada para o restante, e salve.',
       'Quando ele pagar o resto, toque em "Marcar pagamento como recebido".',
     ],
-    dica: 'Na lista, vermelho é quem ainda deve e verde é quem já pagou tudo. O voucher mostra o que foi pago e o que falta.',
+    dica: 'Na lista, vermelho é quem ainda não pagou, amarelo é quem pagou uma parte e verde é quem já pagou tudo. O voucher mostra o que foi pago e o que falta. O restante aparece em "Financeiro", na aba "Receitas".',
     link: { href: '/empresa/agendamentos/fretamentos?todos=1', texto: 'Ver as corridas' },
   },
   {

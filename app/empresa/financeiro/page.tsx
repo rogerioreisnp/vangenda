@@ -1,4 +1,7 @@
 'use client'
+import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
+import CampoValor from '@/components/CampoValor'
+import { emAberto, jaPago, reais } from '@/lib/pagamento-corrida'
 import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -211,6 +214,7 @@ export default function FinanceiroPage() {
   const [corridasRecebidasPeriodo, setCorridasRecebidasPeriodo] = useState<CorridaFin[]>([])
   const [nomeClientePorId, setNomeClientePorId] = useState<Record<string, string>>({})
   const [corridasAReceberTotal, setCorridasAReceberTotal] = useState<CorridaFin[]>([])
+  const [corridasProximas, setCorridasProximas] = useState<CorridaFin[]>([])
   // Atendimentos que podem ser vinculados a uma despesa: o periodo + 7 dias
   // de cada lado. Julimar 2026-11-01: abasteceu dia 1 as 00:30 pra servicos
   // do dia 31 e o seletor so listava novembro (o periodo do filtro).
@@ -306,7 +310,7 @@ export default function FinanceiroPage() {
     const vinculoInicio = format(subDays(new Date(`${inicio}T12:00:00`), 7), 'yyyy-MM-dd')
     const vinculoFim    = format(addDays(new Date(`${fim}T12:00:00`), 7), 'yyyy-MM-dd')
 
-    const [{ data: corr }, { data: desp }, { data: recebidas }, { data: aReceber }, { data: vinculo }] = await Promise.all([
+    const [{ data: corr }, { data: desp }, { data: recebidas }, { data: aReceber }, { data: vinculo }, { data: proximas }] = await Promise.all([
       // Corridas concluídas no período (atividade/operação, não é a conta de receita)
       supabase
         .from('corridas_empresa')
@@ -352,6 +356,15 @@ export default function FinanceiroPage() {
         .gte('data_hora', `${vinculoInicio}T00:00:00`)
         .lte('data_hora', `${vinculoFim}T23:59:59`)
         .order('data_hora', { ascending: false }),
+      // Viagens que ainda não aconteceram e têm valor a receber. Lista à parte:
+      // não entra no total "A receber", que é só do serviço já feito
+      // (Júnior, 2026-12-24: recebeu o sinal e não via o restante).
+      supabase
+        .from('corridas_empresa')
+        .select(selectCorrida)
+        .eq('empresa_id', eid)
+        .in('status', ['confirmada', 'em_andamento'])
+        .order('data_hora', { ascending: true }),
     ])
 
     // Nomes dos clientes cadastrados, so pra o filtro "Buscar por cliente".
@@ -371,6 +384,7 @@ export default function FinanceiroPage() {
     setCorridasVinculo((vinculo as any) ?? [])
     setCorridasRecebidasPeriodo((recebidas as any) ?? [])
     setCorridasAReceberTotal((aReceber as any) ?? [])
+    setCorridasProximas(emAberto((proximas as any) ?? []) as CorridaFin[])
     const todosLancamentos = (desp as Despesa[]) ?? []
     setDespesas(todosLancamentos.filter(d => d.tipo !== 'receita'))
     setReceitasManuais(todosLancamentos.filter(d => d.tipo === 'receita'))
@@ -395,7 +409,7 @@ export default function FinanceiroPage() {
       tipo:         d.tipo,
       categoria:    d.categoria,
       descricao:    d.descricao,
-      valor:        String(d.valor),
+      valor:        paraCampo(d.valor),
       veiculo:      d.veiculo ?? '',
       km_odometro:  d.km_odometro != null ? String(d.km_odometro) : '',
       data:         d.data,
@@ -414,7 +428,7 @@ export default function FinanceiroPage() {
 
   async function salvar() {
     if (!form.descricao.trim()) { setErro('Descrição é obrigatória'); return }
-    const valor = parseFloat(form.valor)
+    const valor = lerValor(form.valor)
     if (isNaN(valor) || valor <= 0) { setErro('Valor inválido'); return }
     if (!form.data) { setErro('Data é obrigatória'); return }
     if (!empresaId) return
@@ -429,7 +443,7 @@ export default function FinanceiroPage() {
       descricao:    form.descricao.trim(),
       valor,
       veiculo:      form.veiculo.trim() || null,
-      km_odometro:  form.km_odometro ? parseInt(form.km_odometro) : null,
+      km_odometro:  form.km_odometro ? Math.round(lerNumero(form.km_odometro)) || null : null,
       data:         form.data,
       motorista_id: form.motorista_id || null,
       forma_pagamento: form.tipo === 'despesa' ? form.forma_pagamento : null,
@@ -517,6 +531,40 @@ export default function FinanceiroPage() {
   const corridasAReceberFiltradas  = corridasAReceber
     .filter(c => passaFiltroRec(c.motorista_id, c.cliente_nome, c.cliente_id))
     .sort((a, b) => vencimentoDe(a).localeCompare(vencimentoDe(b)) || a.data_hora.localeCompare(b.data_hora))
+  const saldoDe = (c: CorridaFin) => Math.max(0, Number(c.valor) - jaPago(c))
+  const proximasFiltradas = corridasProximas.filter(c => saldoDe(c) > 0 && passaFiltroRec(c.motorista_id, c.cliente_nome, c.cliente_id))
+  const totalProximas     = proximasFiltradas.reduce((s, c) => s + saldoDe(c), 0)
+  const linhaAReceber = (c: CorridaFin) => {
+    const mot = c.motoristas_empresa as any
+    return (
+      <div key={c.id} className="rounded-2xl p-3 border" style={{ background: '#EFF6FF', borderColor: '#BFDBFE' }}>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-gray-800 truncate">{c.origem} → {c.destino}</p>
+            <p className="text-xs text-gray-400 mt-0.5">
+              <SeloNumero c={c} />{c.data_hora.slice(8, 10)}/{c.data_hora.slice(5, 7)} às {c.data_hora.slice(11, 16)} · {c.cliente_nome}
+            </p>
+            {mot?.nome && <p className="text-xs text-gray-400">🚗 {mot.nome}</p>}
+            {/* Previsao de recebimento (faturado). Pedido Julimar
+                2026-11-05: ver aqui quando cada um deve pagar. */}
+            {c.data_prevista_pagamento && (() => {
+              const d = c.data_prevista_pagamento
+              const vencida = d < format(new Date(), 'yyyy-MM-dd')
+              return (
+                <p className="text-xs font-semibold mt-0.5" style={{ color: vencida ? '#A32D2D' : '#1D4ED8' }}>
+                  {vencida ? '⚠️ Venceu em' : '📅 Receber até'} {d.slice(8, 10)}/{d.slice(5, 7)}/{d.slice(0, 4)}
+                </p>
+              )
+            })()}
+          </div>
+          <div className="text-right flex-shrink-0">
+            <p className="text-sm font-bold" style={{ color: '#1D4ED8' }}>{reais(saldoDe(c))}</p>
+            {jaPago(c) > 0 && <p className="text-xs font-semibold" style={{ color: '#92400E' }}>já pagou {reais(jaPago(c))}</p>}
+          </div>
+        </div>
+      </div>
+    )
+  }
   const receitasManuaisFiltradas   = receitasManuais.filter(r => passaFiltroRec(r.motorista_id, r.descricao))
   const totalRecCorridasFiltrado = corridasRecebidasFiltradas.reduce((s, c) => s + Number(c.valor), 0)
   const totalAReceberFiltrado    = corridasAReceberFiltradas.reduce((s, c) => s + (Number(c.valor) - Number(c.valor_recebido || 0)), 0)
@@ -827,37 +875,25 @@ export default function FinanceiroPage() {
                 </div>
               ) : (
                 <div className="flex flex-col gap-2">
-                  {corridasAReceberFiltradas.map(c => {
-                    const mot = c.motoristas_empresa as any
-                    return (
-                      <div key={c.id} className="rounded-2xl p-3 border" style={{ background: '#EFF6FF', borderColor: '#BFDBFE' }}>
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold text-gray-800 truncate">{c.origem} → {c.destino}</p>
-                            <p className="text-xs text-gray-400 mt-0.5">
-                              <SeloNumero c={c} />{c.data_hora.slice(8, 10)}/{c.data_hora.slice(5, 7)} às {c.data_hora.slice(11, 16)} · {c.cliente_nome}
-                            </p>
-                            {mot?.nome && <p className="text-xs text-gray-400">🚗 {mot.nome}</p>}
-                            {/* Previsao de recebimento (faturado). Pedido Julimar
-                                2026-11-05: ver aqui quando cada um deve pagar. */}
-                            {c.data_prevista_pagamento && (() => {
-                              const d = c.data_prevista_pagamento
-                              const vencida = d < format(new Date(), 'yyyy-MM-dd')
-                              return (
-                                <p className="text-xs font-semibold mt-0.5" style={{ color: vencida ? '#A32D2D' : '#1D4ED8' }}>
-                                  {vencida ? '⚠️ Venceu em' : '📅 Receber até'} {d.slice(8, 10)}/{d.slice(5, 7)}/{d.slice(0, 4)}
-                                </p>
-                              )
-                            })()}
-                          </div>
-                          <p className="text-sm font-bold flex-shrink-0" style={{ color: '#1D4ED8' }}>{fmt(Number(c.valor))}</p>
-                        </div>
-                      </div>
-                    )
-                  })}
+                  {corridasAReceberFiltradas.map(linhaAReceber)}
                 </div>
               )}
             </div>
+
+            {/* Viagens ainda não concluídas com valor a receber (sinal ou nada pago) */}
+            {proximasFiltradas.length > 0 && (
+              <div>
+                <div className="flex justify-between items-center mb-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: '#1D4ED8' }}>
+                    📅 A receber de viagens ainda não concluídas · {proximasFiltradas.length}
+                  </p>
+                  <p className="text-sm font-bold flex-shrink-0 ml-2" style={{ color: '#1D4ED8' }}>{reais(totalProximas)}</p>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {proximasFiltradas.map(linhaAReceber)}
+                </div>
+              </div>
+            )}
 
             {/* Receitas manuais (fora do fluxo automático de corridas) */}
             <div>
@@ -1308,11 +1344,7 @@ export default function FinanceiroPage() {
             </Campo>
 
             <Campo label="Valor (R$) *">
-              <input type="number" step="0.01" min={0}
-                value={form.valor}
-                onChange={e => setForm(f => ({ ...f, valor: e.target.value }))}
-                placeholder="0,00"
-                className="campo-input" />
+              <CampoValor value={form.valor} onChange={v => setForm(f => ({ ...f, valor: v }))} />
             </Campo>
 
             <Campo label="Data *">

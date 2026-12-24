@@ -1,7 +1,9 @@
 'use client'
 import { fotosDoVeiculo, nomeVeiculo, type VeiculoFrota } from '@/lib/fotos-veiculo'
 import FotosVeiculo from '@/components/FotosVeiculo'
-import { jaPago, reais, seloPagamento } from '@/lib/pagamento-corrida'
+import { dividirPago, jaPago, pagamentoJunto, reais, seloPagamento } from '@/lib/pagamento-corrida'
+import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
+import CampoValor from '@/components/CampoValor'
 import PagamentoParcial from '@/components/PagamentoParcial'
 import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useRef, useState } from 'react'
@@ -389,13 +391,13 @@ const STATUS_COR: Record<string, { bg: string; text: string; label: string }> = 
 // Selo de pagamento na lista — o campo status_pagamento já existia e já
 // controlava o financeiro, mas não aparecia visível no card, só dentro da
 // ficha. Pedido do cliente 2026-09-04: mostrar isso de cara na lista.
-// Vermelho enquanto falta pagar (com o valor), verde quando quitou (2026-12-24).
+// Vermelho sem pagamento, amarelo com uma parte paga, verde quitado (Júnior, 2026-12-24).
 function SeloPagamento({ trechos }: { trechos: Corrida[] }) {
   const selo = seloPagamento(...trechos)
   if (!selo) return null
   return (
     <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
-      style={selo.pago ? { background: '#DCFCE7', color: '#166534' } : { background: '#FCEBEB', color: '#A32D2D' }}>
+      style={selo.pago ? { background: '#DCFCE7', color: '#166534' } : selo.parcial ? { background: '#FEF3C7', color: '#92400E' } : { background: '#FCEBEB', color: '#A32D2D' }}>
       {selo.texto}
     </span>
   )
@@ -958,7 +960,7 @@ export default function AgendamentosPage() {
   async function abrirBaixaPagamento(c: Corrida) {
     const hoje = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` })()
     setBaixaPagamentoData(c.data_pagamento || hoje)
-    setBaixaPagamentoValor(String(Number(c.valor) || 0))
+    setBaixaPagamentoValor(paraCampo(Number(c.valor) || 0))
     // Ja tinha forma cadastrada? Reusa. Senao, sugere Pix (mais comum).
     setBaixaPagamentoForma(c.forma_pagamento && c.forma_pagamento !== 'a_definir' ? c.forma_pagamento : 'pix')
     setBaixaIncluirVolta(true)
@@ -1000,7 +1002,8 @@ export default function AgendamentosPage() {
 
   async function confirmarBaixaPagamento() {
     if (!baixaPagamentoAberta) return
-    const valor = parseFloat(baixaPagamentoValor.replace(',', '.'))
+    const valor = lerValor(baixaPagamentoValor)
+    if (baixaPagamentoValor.trim() && isNaN(valor)) { alert('Confira o valor recebido. Exemplo: 1.200,00'); return }
     // Digitou menos que o total: "recebido" encerraria a divida do cliente.
     const totalBaixa = Number(baixaPagamentoAberta.valor) || 0
     if (valor < totalBaixa - 0.001 && !confirm(
@@ -1536,6 +1539,26 @@ export default function AgendamentosPage() {
     }
   }
 
+  // O que o cliente já pagou, somando ida e volta quando o pagamento vale para
+  // as duas (é assim que o campo aparece no formulário).
+  function recebidoNoForm(ida: Corrida, volta: Corrida | null | undefined): string {
+    return paraCampo((jaPago(ida) + (volta && pagamentoJunto(ida, volta) ? jaPago(volta) : 0)) || null)
+  }
+
+  // Totais do atendimento aberto no formulário, já com os excedentes lançados.
+  // `volta` só vem quando o valor recebido vale para os dois trechos.
+  function totaisDoForm(): { ida: number; volta: number | null } {
+    const soma = (preco: number, extra: number | undefined) => Math.round((preco + (extra || 0)) * 100) / 100
+    const ida = lerValor(form.preco), precoVolta = lerValor(form.preco_volta)
+    if (!corridaEditando) return { ida, volta: form.ida_volta ? (form.preco_volta.trim() ? precoVolta : ida) : null }
+    const v = voltaIdEditando ? corridas.find(x => x.id === voltaIdEditando) : null
+    return {
+      ida: soma(ida, corridaEditando.excedentes?.aplicado?.total),
+      volta: !v || !pagamentoJunto(corridaEditando, v) ? null
+        : form.preco_volta.trim() ? soma(precoVolta, v.excedentes?.aplicado?.total) : Number(v.valor) || 0,
+    }
+  }
+
   function abrirEditar(c: Corrida, voltaId?: string) {
     const rotaExiste = c.rota_id != null && rotasOpcoes.some(r => r.id === c.rota_id)
     // Duas formas de ida-e-volta existirem:
@@ -1595,7 +1618,7 @@ export default function AgendamentosPage() {
       destino_volta: volta?.destino || c.retorno_destino || '',
       data_retorno: volta?.data_hora.slice(0, 10) || c.retorno_data || '',
       horario_retorno: volta?.data_hora.slice(11, 16) || (c.retorno_horario ? c.retorno_horario.slice(0, 5) : ''),
-      preco_volta: baseValorVolta != null ? String(baseValorVolta) : '',
+      preco_volta: paraCampo(baseValorVolta),
       observacoes_volta: volta?.observacoes || '',
       motorista_id: c.motorista_id || '',
       cliente_id: c.cliente_id || '',
@@ -1635,16 +1658,16 @@ export default function AgendamentosPage() {
       })),
       forma_pagamento: c.forma_pagamento || 'a_definir',
       status_pagamento: c.status_pagamento || (c.status === 'concluida' ? 'recebido' : 'a_receber'),
-      valor_recebido: c.valor_recebido != null ? String(c.valor_recebido) : '',
+      valor_recebido: recebidoNoForm(c, volta),
       data_pagamento: c.data_pagamento || '',
       data_prevista_pagamento: c.data_prevista_pagamento || '',
-      preco: String(baseValor),
-      valor_repasse_motorista: num(baseRepasse),
+      preco: paraCampo(baseValor),
+      valor_repasse_motorista: paraCampo(baseRepasse != null ? Math.max(0, baseRepasse) : null),
       pagador_repasse: (c.pagador_repasse === 'cliente' ? 'cliente' : 'empresa') as 'empresa' | 'cliente',
       // Repasse da volta sempre com o valor gravado nela. Antes ficava em
       // branco quando igual ao da ida e, no duplicar, parecia que nao tinha
       // copiado (Julimar 2026-11-05). Em branco so quando a volta nao tem.
-      valor_repasse_volta: num(baseRepasseVolta),
+      valor_repasse_volta: paraCampo(baseRepasseVolta != null ? Math.max(0, baseRepasseVolta) : null),
       // Motorista da volta: enche se a linha da volta tiver um proprio e for
       // diferente do da ida. Se for igual, fica em branco pra manter a logica
       // "em branco = mesmo da ida". Link publico e uma linha so, nao tem.
@@ -1657,10 +1680,10 @@ export default function AgendamentosPage() {
       anexos_observacoes_volta_urls: listarAnexosObservacoes(volta),
       exc_franquia_horas: num(cond?.franquia_horas),
       exc_franquia_km: num(cond?.franquia_km),
-      exc_valor_hora_extra: num(cond?.valor_hora_extra),
-      exc_valor_km: num(cond?.valor_km_excedente),
+      exc_valor_hora_extra: paraCampo(cond?.valor_hora_extra),
+      exc_valor_km: paraCampo(cond?.valor_km_excedente),
       exc_tolerancia_min: num(cond?.tolerancia_min),
-      exc_valor_hora_parada: num(cond?.valor_hora_parada),
+      exc_valor_hora_parada: paraCampo(cond?.valor_hora_parada),
       exc_pct_repasse: num(cond?.pct_repasse),
     })
     setEnderecosClienteForm([])
@@ -1710,7 +1733,7 @@ export default function AgendamentosPage() {
         rota_id: rotaId,
         origem: rota.origem || '',
         destino: rota.destino || '',
-        preco: String(rota.preco),
+        preco: paraCampo(rota.preco),
       }))
     }
   }
@@ -1802,8 +1825,33 @@ export default function AgendamentosPage() {
     }
     if (!form.data) { setErro('Data é obrigatória'); return }
     if (!form.horario) { setErro('Horário de saída é obrigatório'); return }
-    const preco = parseFloat(form.preco)
-    if (isNaN(preco) || preco < 0) { setErro('Preço inválido'); return }
+    const preco = lerValor(form.preco)
+    if (isNaN(preco) || preco < 0) { setErro('Preço inválido. Exemplo: 1.200,00'); return }
+    for (const [nome, texto] of [
+      ['Valor da volta', form.ida_volta ? form.preco_volta : ''],
+      ['Valor de repasse', form.valor_repasse_motorista], ['Valor de repasse da volta', form.valor_repasse_volta],
+      ['Valor da hora extra', form.exc_valor_hora_extra], ['Valor do km excedente', form.exc_valor_km], ['Valor da hora parada', form.exc_valor_hora_parada],
+    ]) {
+      if (texto.trim() && isNaN(lerValor(texto))) { setErro(`${nome} inválido. Exemplo: 1.200,00`); return }
+    }
+    // Sinal: o campo é o total que o cliente pagou. Divide entre ida e volta na
+    // proporção de cada uma — copiar o valor cheio para as duas contava em dobro
+    // e mostrava "Pago" (Júnior, 2026-12-24). Se nada mudou, `partes` fica null
+    // e o que está gravado em cada trecho continua igual.
+    let partes: number[] | null = null
+    if (form.status_pagamento === 'parcial') {
+      const recebido = lerValor(form.valor_recebido)
+      if (!(recebido > 0)) { setErro('Escreva quanto o cliente já pagou, ou mude o status para "A receber".'); return }
+      const totais = totaisDoForm()
+      const totalPar = totais.ida + (totais.volta ?? 0)
+      if (recebido >= totalPar) { setErro(`O cliente pagou ${reais(recebido)} e o total é ${reais(totalPar)}. Se já pagou tudo, mude o status para "Recebido".`); return }
+      const v = voltaIdEditando ? corridas.find(x => x.id === voltaIdEditando) : null
+      const nadaMudou = corridaEditando?.status_pagamento === 'parcial'
+        && form.valor_recebido === recebidoNoForm(corridaEditando, v)
+        && totais.ida === Number(corridaEditando.valor)
+        && (totais.volta == null || totais.volta === Number(v?.valor))
+      if (!nadaMudou) partes = dividirPago(totais.volta != null ? [totais.ida, totais.volta] : [totais.ida], recebido)
+    }
     if (!corridaEditando && form.ida_volta) {
       if (!form.horario_retorno) { setErro('Horário de retorno é obrigatório'); return }
       if (!(form.origem_volta || form.destino).trim() || !(form.destino_volta || form.origem).trim()) {
@@ -1822,7 +1870,7 @@ export default function AgendamentosPage() {
     const valorRecebido = form.status_pagamento === 'recebido'
       ? preco + (corridaEditando?.excedentes?.aplicado?.total || 0)
       : form.status_pagamento === 'parcial'
-      ? (parseFloat(form.valor_recebido) || 0)
+      ? (partes ? partes[0] : Number(corridaEditando?.valor_recebido) || 0)
       : 0
 
     const hojeStr = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` })()
@@ -1919,10 +1967,10 @@ export default function AgendamentosPage() {
       // da empresa (transfer, diária, city tour). Fretamento e excursão usam
       // outra estrutura de quilometragem em cobrancas_empresa.
       km_inicial: (form.tipo_servico === 'transfer' || ehServicoDispose(form.tipo_servico)) && form.km_inicial.trim() !== ''
-        ? parseFloat(form.km_inicial.replace(',', '.'))
+        ? lerNumero(form.km_inicial)
         : null,
       km_final: (form.tipo_servico === 'transfer' || ehServicoDispose(form.tipo_servico)) && form.km_final.trim() !== ''
-        ? parseFloat(form.km_final.replace(',', '.'))
+        ? lerNumero(form.km_final)
         : null,
       forma_pagamento: form.forma_pagamento,
       status_pagamento: form.status_pagamento,
@@ -1930,7 +1978,7 @@ export default function AgendamentosPage() {
       data_pagamento: dataPagamento,
       data_prevista_pagamento: form.data_prevista_pagamento || null,
       valor_repasse_motorista: form.valor_repasse_motorista.trim()
-        ? Math.max(0, parseFloat(form.valor_repasse_motorista.replace(',', '.'))) || null
+        ? Math.max(0, lerValor(form.valor_repasse_motorista)) || null
         : null,
       pagador_repasse: form.pagador_repasse,
       observacoes: form.observacoes.trim() || null,
@@ -1946,7 +1994,7 @@ export default function AgendamentosPage() {
     // (Julimar 2026-11-01: "repasses nao contemplados na ida e volta").
     const repasseVoltaTrim = form.valor_repasse_volta.trim()
     const repasseVolta = repasseVoltaTrim
-      ? Math.max(0, parseFloat(repasseVoltaTrim.replace(',', '.'))) || null
+      ? Math.max(0, lerValor(repasseVoltaTrim)) || null
       : camposComuns.valor_repasse_motorista
 
     // Condicoes de excedente desta contratacao (Julimar 2026-11-19). Tudo vazio
@@ -1954,9 +2002,7 @@ export default function AgendamentosPage() {
     // e continua somado no valor/repasse — o form trabalha com a base.
     const r2 = (n: number) => Math.round(n * 100) / 100
     const numOuNull = (s: string) => {
-      const t = s.trim().replace(',', '.')
-      if (!t) return null
-      const v = parseFloat(t)
+      const v = lerNumero(s)
       return isNaN(v) || v < 0 ? null : v
     }
     const condicoesExc: CondicoesExcedente = {
@@ -1966,7 +2012,8 @@ export default function AgendamentosPage() {
       valor_km_excedente: numOuNull(form.exc_valor_km),
       tolerancia_min: numOuNull(form.exc_tolerancia_min),
       valor_hora_parada: numOuNull(form.exc_valor_hora_parada),
-      pct_repasse: numOuNull(form.exc_pct_repasse),
+      // Porcentagem não tem milhar: 33.333 é 33,3%.
+      pct_repasse: (() => { const v = parseFloat(form.exc_pct_repasse.replace(',', '.')); return isNaN(v) || v < 0 ? null : v })(),
     }
     const usaExcedente = Object.values(condicoesExc).some(v => v != null)
     const montarExcedentes = (aplicado: Excedentes['aplicado']): Excedentes | null =>
@@ -2090,7 +2137,7 @@ export default function AgendamentosPage() {
       // + os campos especificos da volta (origem, destino, data, hora, valor,
       // observacoes) quando o usuario editar eles no formulario.
       if (voltaIdEditando) {
-        const precoVoltaNum = parseFloat(form.preco_volta)
+        const precoVoltaNum = lerValor(form.preco_volta)
         // Motorista da volta: campo proprio no form; em branco = mesmo da ida.
         // Antes a edicao SEMPRE sobrescrevia com o motorista da ida — par com
         // motoristas diferentes ficava com um so apos o save (cliente do
@@ -2172,8 +2219,13 @@ export default function AgendamentosPage() {
         // financeiro pra sempre (Julimar 2026-10-29). So propaga quando o
         // gestor MUDOU o status nesta edicao: corrigir o endereco de um par
         // com so a ida paga nao pode marcar a volta como recebida sozinho.
-        // 'parcial' continua por ponta (o valor digitado e o da ida).
+        // 'parcial' divide o que o cliente pagou entre as duas (ver `partes`).
         const statusPagOriginal = corridaEditando.status_pagamento || (corridaEditando.status === 'concluida' ? 'recebido' : 'a_receber')
+        if (partes && partes.length === 2) {
+          updateVolta.status_pagamento = 'parcial'
+          updateVolta.valor_recebido = partes[1]
+          updateVolta.data_pagamento = null
+        }
         if (form.status_pagamento !== statusPagOriginal) {
           if (form.status_pagamento === 'recebido') {
             const valorVolta = updateVolta.valor ?? corridas.find(x => x.id === voltaIdEditando)?.valor
@@ -2191,8 +2243,8 @@ export default function AgendamentosPage() {
         // valor válido; se em branco, grava null pra permitir limpar campo.
         const kmIVoltaTrim = form.km_inicial_volta.trim()
         const kmFVoltaTrim = form.km_final_volta.trim()
-        const kmIVoltaNum = parseFloat(kmIVoltaTrim.replace(',', '.'))
-        const kmFVoltaNum = parseFloat(kmFVoltaTrim.replace(',', '.'))
+        const kmIVoltaNum = lerNumero(kmIVoltaTrim)
+        const kmFVoltaNum = lerNumero(kmFVoltaTrim)
         updateVolta.km_inicial = kmIVoltaTrim && !isNaN(kmIVoltaNum) ? kmIVoltaNum : null
         updateVolta.km_final   = kmFVoltaTrim && !isNaN(kmFVoltaNum) ? kmFVoltaNum : null
 
@@ -2247,7 +2299,7 @@ export default function AgendamentosPage() {
       ]
 
       if (criaPar) {
-        const precoVolta = parseFloat(form.preco_volta)
+        const precoVolta = lerValor(form.preco_volta)
         // Motorista da volta na criacao: em branco = mesmo da ida; preenchido
         // = motorista proprio da volta. Veiculo-padrao segue o motorista de
         // cada ponta.
@@ -2261,7 +2313,8 @@ export default function AgendamentosPage() {
           data_hora: `${form.data_retorno || form.data}T${form.horario_retorno}:00`,
           origem: (form.origem_volta || form.destino).trim(),
           destino: (form.destino_volta || form.origem).trim(),
-          valor: !isNaN(precoVolta) && form.preco_volta.trim() !== '' ? precoVolta : preco,
+          valor: isNaN(precoVolta) ? preco : precoVolta,
+          valor_recebido: form.status_pagamento === 'recebido' ? (isNaN(precoVolta) ? preco : precoVolta) : partes?.[1] ?? 0,
           motorista_id: motoristaVoltaId,
           veiculo_atribuido: veiculoPadraoVolta,
           valor_repasse_motorista: repasseVolta,
@@ -4185,9 +4238,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               </Campo>
 
               <Campo label="Valor recebido (R$)">
-                <input type="number" step="0.01" min={0} value={baixaPagamentoValor}
-                  onChange={e => setBaixaPagamentoValor(e.target.value)}
-                  placeholder="0,00" className="campo-input" />
+                <CampoValor value={baixaPagamentoValor} onChange={setBaixaPagamentoValor} />
               </Campo>
 
               <Campo label="Forma de pagamento">
@@ -5334,8 +5385,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 </button>
                 {/* KM inicial obrigatório para iniciar corrida (transfer/diária/city_tour) */}
                 {(corridaFicha.tipo_servico === 'transfer' || ehServicoDispose(corridaFicha.tipo_servico)) ? (() => {
-                  const kmIStr = kmInicialFicha.trim().replace(',', '.')
-                  const kmI = parseFloat(kmIStr)
+                  const kmIStr = kmInicialFicha.trim()
+                  const kmI = lerNumero(kmIStr)
                   const kmValido = !isNaN(kmI) && kmI >= 0
                   return (
                     <div className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: '#EFF6FF', border: '1px solid #BFDBFE' }}>
@@ -5395,8 +5446,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 </button>
                 {/* KM final obrigatório para finalizar corrida (transfer/diária/city_tour) */}
                 {(corridaFicha.tipo_servico === 'transfer' || ehServicoDispose(corridaFicha.tipo_servico)) ? (() => {
-                  const kmFStr = kmFinalFicha.trim().replace(',', '.')
-                  const kmF = parseFloat(kmFStr)
+                  const kmFStr = kmFinalFicha.trim()
+                  const kmF = lerNumero(kmFStr)
                   const kmValido = !isNaN(kmF) && kmF >= 0
                   const kmInicialSalvo = corridaFicha.km_inicial
                   const kmMenorQueInicial = kmValido && kmInicialSalvo != null && kmF < kmInicialSalvo
@@ -5602,7 +5653,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
 
                   {/* Iniciar volta */}
                   {v.status === 'confirmada' && (v.tipo_servico === 'transfer' || ehServicoDispose(v.tipo_servico)) && (() => {
-                    const kmI = parseFloat(kmInicialFichaVolta.replace(',', '.'))
+                    const kmI = lerNumero(kmInicialFichaVolta)
                     const kmValido = !isNaN(kmI) && kmI >= 0
                     return (
                       <div className="flex flex-col gap-2">
@@ -5625,7 +5676,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
 
                   {/* Finalizar volta */}
                   {v.status === 'em_andamento' && (v.tipo_servico === 'transfer' || ehServicoDispose(v.tipo_servico)) && (() => {
-                    const kmF = parseFloat(kmFinalFichaVolta.replace(',', '.'))
+                    const kmF = lerNumero(kmFinalFichaVolta)
                     const kmValido = !isNaN(kmF) && kmF >= 0
                     const kmMenor = kmValido && v.km_inicial != null && kmF < v.km_inicial
                     return (
@@ -5760,7 +5811,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 onChange={e => {
                   const id = e.target.value
                   const mot = motoristasOpcoes.find(m => m.id === id)
-                  const valorNum = parseFloat(form.preco?.replace(',', '.') || '0')
+                  const valorNum = (lerValor(form.preco) || 0)
                   // Auto-calcula repasse respeitando o MODO do motorista:
                   //   - percentual: valor da corrida * percentual / 100 (auto)
                   //   - valor_fixo (= "valor combinado"): NAO auto-preenche. Gestor
@@ -5774,16 +5825,16 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   const modo = mot ? (mot.modo_repasse ?? (mot.percentual_repasse ? 'percentual' : null)) : null
                   if (!form.valor_repasse_motorista && mot) {
                     if (modo === 'percentual' && mot.percentual_repasse && valorNum > 0) {
-                      repasseAuto = (valorNum * mot.percentual_repasse / 100).toFixed(2)
+                      repasseAuto = paraCampo(valorNum * mot.percentual_repasse / 100)
                     }
                     // modo=valor_fixo: nao auto-preenche (gestor digita)
                   }
                   // Volta com preco proprio diferente da ida: o % tambem vale
                   // sobre o preco da volta. Preco igual fica em branco (= ida).
-                  const valorVoltaNum = parseFloat(form.preco_volta?.replace(',', '.') || '0')
+                  const valorVoltaNum = (lerValor(form.preco_volta) || 0)
                   if (!form.valor_repasse_volta && mot && form.ida_volta && modo === 'percentual'
                     && mot.percentual_repasse && valorVoltaNum > 0 && valorVoltaNum !== valorNum) {
-                    repasseVoltaAuto = (valorVoltaNum * mot.percentual_repasse / 100).toFixed(2)
+                    repasseVoltaAuto = paraCampo(valorVoltaNum * mot.percentual_repasse / 100)
                   }
                   setForm(f => ({ ...f, motorista_id: id, valor_repasse_motorista: repasseAuto, valor_repasse_volta: repasseVoltaAuto }))
                 }}
@@ -5841,12 +5892,12 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                     // (nao sobrescreve o que o gestor ja digitou).
                     let repasseVoltaAuto = form.valor_repasse_volta
                     const modo = mot ? (mot.modo_repasse ?? (mot.percentual_repasse ? 'percentual' : null)) : null
-                    const valorVoltaNum = parseFloat(form.preco_volta?.replace(',', '.') || '0')
-                    const valorIdaNum = parseFloat(form.preco?.replace(',', '.') || '0')
+                    const valorVoltaNum = (lerValor(form.preco_volta) || 0)
+                    const valorIdaNum = (lerValor(form.preco) || 0)
                     const valorBase = valorVoltaNum > 0 ? valorVoltaNum : valorIdaNum
                     if (!form.valor_repasse_volta && mot && modo === 'percentual'
                       && mot.percentual_repasse && valorBase > 0) {
-                      repasseVoltaAuto = (valorBase * mot.percentual_repasse / 100).toFixed(2)
+                      repasseVoltaAuto = paraCampo(valorBase * mot.percentual_repasse / 100)
                     }
                     setForm(f => ({ ...f, motorista_id_volta: id, valor_repasse_volta: repasseVoltaAuto }))
                   }}
@@ -5881,11 +5932,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 editar. Lucro real = valor - repasse (mostrado na ficha). */}
             {form.motorista_id && (
               <Campo label={form.ida_volta && (!corridaEditando || voltaIdEditando) ? 'Valor de repasse ao motorista — ida (R$)' : 'Valor de repasse ao motorista (R$)'}>
-                <input type="number" min={0} step={0.01}
-                  value={form.valor_repasse_motorista}
-                  onChange={e => setForm(f => ({ ...f, valor_repasse_motorista: e.target.value }))}
-                  placeholder="Ex: 350.00"
-                  className="campo-input" />
+                <CampoValor value={form.valor_repasse_motorista} placeholder="Ex: 350,00"
+                  onChange={v => setForm(f => ({ ...f, valor_repasse_motorista: v }))} />
                 <p className="text-[10px] text-gray-400 mt-1">
                   Deixe em branco pra motorista funcionário (sem repasse).
                   Se o motorista tem % configurado, o valor é calculado automaticamente.
@@ -5932,11 +5980,9 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 (Julimar 2026-11-01). Em branco = mesmo valor da ida. */}
             {form.motorista_id && form.ida_volta && (!corridaEditando || voltaIdEditando) && (
               <Campo label="Valor de repasse ao motorista — volta (R$)">
-                <input type="number" min={0} step={0.01}
-                  value={form.valor_repasse_volta}
-                  onChange={e => setForm(f => ({ ...f, valor_repasse_volta: e.target.value }))}
-                  placeholder={form.valor_repasse_motorista ? `Mesmo da ida (R$ ${form.valor_repasse_motorista})` : 'Mesmo da ida'}
-                  className="campo-input" />
+                <CampoValor value={form.valor_repasse_volta}
+                  onChange={v => setForm(f => ({ ...f, valor_repasse_volta: v }))}
+                  placeholder={form.valor_repasse_motorista ? `Mesmo da ida (R$ ${form.valor_repasse_motorista})` : 'Mesmo da ida'} />
                 <p className="text-[10px] text-gray-400 mt-1">
                   Em branco, a volta fica com o mesmo repasse da ida.
                 </p>
@@ -5951,15 +5997,20 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               const ehDiaria = ehServicoDispose(form.tipo_servico)
               const algumPreenchido = [form.exc_franquia_horas, form.exc_franquia_km, form.exc_valor_hora_extra, form.exc_valor_km,
                 form.exc_tolerancia_min, form.exc_valor_hora_parada, form.exc_pct_repasse].some(v => v.trim())
-              const precoNum = parseFloat(form.preco.replace(',', '.'))
-              const repasseNum = parseFloat(form.valor_repasse_motorista.replace(',', '.'))
+              const precoNum = lerValor(form.preco)
+              const repasseNum = lerValor(form.valor_repasse_motorista)
               const pctBase = precoNum > 0 && repasseNum > 0 ? Math.round((repasseNum / precoNum) * 100) : null
               const campo = (label: string, chave: keyof FormCorrida, placeholder: string) => (
                 <Campo label={label}>
-                  <input type="number" min={0} step="any" inputMode="decimal"
-                    value={form[chave] as string}
-                    onChange={e => setForm(f => ({ ...f, [chave]: e.target.value }))}
-                    placeholder={placeholder} className="campo-input" />
+                  {label.includes('R$') ? (
+                    <CampoValor value={form[chave] as string} placeholder={placeholder}
+                      onChange={v => setForm(f => ({ ...f, [chave]: v }))} />
+                  ) : (
+                    <input type="number" min={0} step="any" inputMode="decimal"
+                      value={form[chave] as string}
+                      onChange={e => setForm(f => ({ ...f, [chave]: e.target.value }))}
+                      placeholder={placeholder} className="campo-input" />
+                  )}
                 </Campo>
               )
               return (
@@ -6930,8 +6981,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
             {(form.tipo_servico === 'transfer' || ehServicoDispose(form.tipo_servico)) && (
               <>
                 {(() => {
-                  const kmI = parseFloat((form.km_inicial || '').replace(',', '.'))
-                  const kmF = parseFloat((form.km_final || '').replace(',', '.'))
+                  const kmI = lerNumero(form.km_inicial)
+                  const kmF = lerNumero(form.km_final)
                   const total = !isNaN(kmI) && !isNaN(kmF) && kmF >= kmI ? (kmF - kmI) : null
                   const invalido = !isNaN(kmI) && !isNaN(kmF) && kmF < kmI
                   const ehPar = !!voltaIdEditando
@@ -6973,8 +7024,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                     ida-volta (2 linhas separadas). Link público ida-volta
                     (uma só linha) NÃO tem voltaIdEditando, então não mostra. */}
                 {voltaIdEditando && (() => {
-                  const kmI = parseFloat((form.km_inicial_volta || '').replace(',', '.'))
-                  const kmF = parseFloat((form.km_final_volta || '').replace(',', '.'))
+                  const kmI = lerNumero(form.km_inicial_volta)
+                  const kmF = lerNumero(form.km_final_volta)
                   const total = !isNaN(kmI) && !isNaN(kmF) && kmF >= kmI ? (kmF - kmI) : null
                   const invalido = !isNaN(kmI) && !isNaN(kmF) && kmF < kmI
                   return (
@@ -7054,14 +7105,18 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               </select>
             </Campo>
 
-            {form.status_pagamento === 'parcial' && (
-              <Campo label="Valor recebido (R$)">
-                <input type="number" step="0.01" min={0}
-                  value={form.valor_recebido}
-                  onChange={e => setForm(f => ({ ...f, valor_recebido: e.target.value }))}
-                  placeholder="0,00" className="campo-input" />
-              </Campo>
-            )}
+            {form.status_pagamento === 'parcial' && (() => {
+              const t = totaisDoForm()
+              const falta = t.ida + (t.volta ?? 0) - lerValor(form.valor_recebido)
+              return (
+                <Campo label={t.volta != null ? 'Quanto o cliente já pagou, somando ida e volta (R$)' : 'Quanto o cliente já pagou (R$)'}>
+                  <CampoValor value={form.valor_recebido} onChange={v => setForm(f => ({ ...f, valor_recebido: v }))} />
+                  {falta > 0 && (
+                    <span className="block text-xs mt-1 font-semibold" style={{ color: '#92400E' }}>Falta receber {reais(falta)}</span>
+                  )}
+                </Campo>
+              )
+            })()}
 
             {form.status_pagamento === 'recebido' && (
               <Campo label="Data do recebimento">
@@ -7077,16 +7132,15 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 impressão de que o valor 'subia' após salvar (na verdade o
                 card da lista mostra a soma ida+volta). */}
             {form.ida_volta && (!corridaEditando || voltaIdEditando) ? (() => {
-              const vI = parseFloat(form.preco)
-              const vV = parseFloat(form.preco_volta)
+              const vI = lerValor(form.preco)
+              const vV = lerValor(form.preco_volta)
               const total = !isNaN(vI) && !isNaN(vV) ? vI + vV : null
               return (
                 <div className="flex flex-col gap-2">
                   <div className="grid grid-cols-2 gap-2">
                     <Campo label="Valor ida (R$) *">
-                      <input type="number" step="0.01" min={0} value={form.preco}
-                        onChange={e => setForm(f => {
-                          const novoPreco = e.target.value
+                      <CampoValor value={form.preco}
+                        onChange={novoPreco => setForm(f => {
                           // Se preco_volta está vazio OU espelhando o preço atual
                           // (nunca foi editado independentemente pelo gestor),
                           // acompanha o novo valor. Evita bug: gestor digita 160,
@@ -7098,28 +7152,23 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                             preco: novoPreco,
                             preco_volta: (f.ida_volta && espelhando) ? novoPreco : f.preco_volta,
                           }
-                        })}
-                        placeholder="0,00" className="campo-input" />
+                        })} />
                     </Campo>
                     <Campo label="Valor volta (R$)">
-                      <input type="number" step="0.01" min={0} value={form.preco_volta}
-                        onChange={e => setForm(f => ({ ...f, preco_volta: e.target.value }))}
-                        placeholder="0,00" className="campo-input" />
+                      <CampoValor value={form.preco_volta} onChange={v => setForm(f => ({ ...f, preco_volta: v }))} />
                     </Campo>
                   </div>
                   {total !== null && (
                     <div className="rounded-xl px-3 py-2 flex items-center justify-between" style={{ background: '#E1F5EE' }}>
                       <span className="text-xs font-medium" style={{ color: '#085041' }}>Total (ida + volta)</span>
-                      <span className="text-sm font-bold" style={{ color: '#0F6E56' }}>R$ {total.toFixed(2).replace('.', ',')}</span>
+                      <span className="text-sm font-bold" style={{ color: '#0F6E56' }}>{reais(total)}</span>
                     </div>
                   )}
                 </div>
               )
             })() : (
               <Campo label="Preço (R$) *">
-                <input type="number" step="0.01" min={0} value={form.preco}
-                  onChange={e => setForm(f => ({ ...f, preco: e.target.value }))}
-                  placeholder="0,00" className="campo-input" />
+                <CampoValor value={form.preco} onChange={v => setForm(f => ({ ...f, preco: v }))} />
               </Campo>
             )}
 

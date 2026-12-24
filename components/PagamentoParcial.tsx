@@ -1,4 +1,5 @@
 'use client'
+import { lerValor } from '@/lib/valor'
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { dividirPago, emAberto, jaPago, reais, seloPagamento } from '@/lib/pagamento-corrida'
@@ -31,9 +32,8 @@ export default function PagamentoParcial({ ida, volta, onPatch }: {
   }
 
   async function salvar() {
-    const t = valor.trim()
-    const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t)
-    if (!(n > 0)) { setErro('Escreva quanto o cliente já pagou.'); return }
+    const n = lerValor(valor)
+    if (!(n > 0)) { setErro('Escreva quanto o cliente já pagou. Exemplo: 1.200,00'); return }
     if (n >= total) { setErro(`O total é ${reais(total)}. Se ele pagou tudo, use o botão "Marcar pagamento como recebido".`); return }
     setSalvando(true)
     setErro('')
@@ -56,7 +56,7 @@ export default function PagamentoParcial({ ida, volta, onPatch }: {
   return (
     <div className="mt-2">
       {pago > 0 && selo && (
-        <p className="text-xs font-semibold mb-1.5" style={{ color: selo.pago ? '#166534' : '#A32D2D' }}>
+        <p className="text-xs font-semibold mb-1.5" style={{ color: selo.pago ? '#166534' : '#92400E' }}>
           Já pago {reais(pago)} · Falta {reais(Math.max(0, total - pago))}
         </p>
       )}

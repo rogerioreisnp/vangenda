@@ -1,4 +1,5 @@
 'use client'
+import { lerNumero } from '@/lib/valor'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -252,7 +253,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
   // "Confirmada". Julimar reportou esse cenário 2026-07-17.
   async function iniciarCorrida() {
     if (!c) return
-    const km = parseFloat(kmInicial.replace(',', '.'))
+    const km = lerNumero(kmInicial)
     if (isNaN(km) || km < 0) return
     setSalvando(true)
     setErroAcao(null)
@@ -273,7 +274,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
 
   async function finalizarCorrida() {
     if (!c) return
-    const km = parseFloat(kmFinal.replace(',', '.'))
+    const km = lerNumero(kmFinal)
     if (isNaN(km) || km < 0) return
     if (c.km_inicial != null && km < c.km_inicial) return
     setSalvando(true)
@@ -905,7 +906,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
 
         {/* Botões de ação — só pra motorista atribuído */}
         {eDele && c.status === 'confirmada' && (() => {
-          const kmI = parseFloat(kmInicial.replace(',', '.'))
+          const kmI = lerNumero(kmInicial)
           const kmValido = !isNaN(kmI) && kmI >= 0
           return (
             <div className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: '#EFF6FF', border: '1px solid #BFDBFE' }}>
@@ -956,7 +957,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
         )}
 
         {eDele && c.status === 'em_andamento' && (() => {
-          const kmF = parseFloat(kmFinal.replace(',', '.'))
+          const kmF = lerNumero(kmFinal)
           const kmValido = !isNaN(kmF) && kmF >= 0
           const kmMenor = kmValido && c.km_inicial != null && kmF < c.km_inicial
           return (
