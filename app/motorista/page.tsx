@@ -23,6 +23,9 @@ type CorridaRes = {
 
 const TIPO_LABEL: Record<string, string> = {
   transfer: 'Transfer',
+  viagem: 'Viagem',
+  disposicao: 'Disposição',
+  turismo: 'Turismo',
   diaria: 'Diária',
   city_tour: 'City tour',
   fretamento: 'Fretamento',

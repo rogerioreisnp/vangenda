@@ -186,6 +186,7 @@ function tipoServicoLabel(t?: string | null): string {
   if (t === 'city_tour') return 'City tour'
   if (t === 'disposicao') return 'Disposição'
   if (t === 'turismo') return 'Turismo'
+  if (t === 'viagem') return 'Viagem'
   return 'Transfer'
 }
 

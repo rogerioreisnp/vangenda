@@ -17,7 +17,7 @@ import {
   normalizarParadas, enderecoDaParada, tituloParada,
   minutosDeEspera, somaMinutosParadasEncerradas,
 } from '@/lib/paradas-atendimento'
-import { ehServicoDispose } from '@/lib/tipo-servico'
+import { aceitaParadasPlanejadas, ehServicoDispose } from '@/lib/tipo-servico'
 
 type PassageiroExtra = {
   nome: string; telefone: string; numero_voo?: string | null
@@ -570,7 +570,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
             ao chegar e "Encerrar" ao sair; o sistema soma todo o tempo e
             grava em minutos_parada (vai pra hora parada dos excedentes).
             Alexandre 2026-12-08 (planejar) + Antonio via Julimar (cronometro). */}
-        {eDele && (c.tipo_servico === 'transfer' || c.tipo_servico === 'disposicao') && (
+        {eDele && aceitaParadasPlanejadas(c.tipo_servico) && (
           <BlocoParadasMotorista c={c} onPatch={patch => setC(prev => prev ? { ...prev, ...patch } : prev)} />
         )}
         {!eDele && (() => {

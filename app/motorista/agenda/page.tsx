@@ -32,6 +32,9 @@ const STATUS_META: Record<string, { bg: string; text: string; label: string }> =
 
 const TIPO_META: Record<string, { bg: string; text: string; label: string }> = {
   transfer:  { bg: '#FEE2E2', text: '#991B1B', label: 'Transfer' },
+  viagem:    { bg: '#E0F2FE', text: '#075985', label: 'Viagem' },
+  disposicao:{ bg: '#FEF3C7', text: '#854F0B', label: 'Disposição' },
+  turismo:   { bg: '#DBEAFE', text: '#1E40AF', label: 'Turismo' },
   diaria:    { bg: '#FFEDD5', text: '#9A3412', label: 'Diária' },
   city_tour: { bg: '#F0FDF4', text: '#166534', label: 'City Tour' },
   fretamento:{ bg: '#F3E8FF', text: '#6B21A8', label: 'Fretamento' },

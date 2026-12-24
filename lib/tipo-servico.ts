@@ -16,14 +16,21 @@ export function ehServicoDispose(tipo: string | null | undefined): boolean {
   return !!tipo && (TIPOS_DISPOSE as readonly string[]).includes(tipo)
 }
 
+// Viagem (Júnior, 2026-12-24) é o Transfer com outro nome: origem, destino,
+// ida e volta, paradas, KM e hora parada. Usar isto no lugar de === 'transfer'.
+export function ehTransferOuViagem(tipo: string | null | undefined): boolean {
+  return tipo === 'transfer' || tipo === 'viagem'
+}
+
 // Transfer multi-parada faz sentido em transfer e disposicao (roteiro
 // definido). Diaria/city_tour/turismo usam `trajetos` livres do motorista.
 export function aceitaParadasPlanejadas(tipo: string | null | undefined): boolean {
-  return tipo === 'transfer' || tipo === 'disposicao'
+  return ehTransferOuViagem(tipo) || tipo === 'disposicao'
 }
 
 const ROTULOS_TIPO_SERVICO: Record<string, string> = {
   transfer: 'Transfer',
+  viagem: 'Viagem',
   diaria: 'Diária',
   city_tour: 'City tour',
   disposicao: 'Disposição',

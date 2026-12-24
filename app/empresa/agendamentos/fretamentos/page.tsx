@@ -25,7 +25,7 @@ import {
   type ParadaAtendimento,
   normalizarParadas, limparParadas,
 } from '@/lib/paradas-atendimento'
-import { ehServicoDispose, aceitaParadasPlanejadas } from '@/lib/tipo-servico'
+import { ehServicoDispose, ehTransferOuViagem, aceitaParadasPlanejadas } from '@/lib/tipo-servico'
 import {
   type Excedentes, type CondicoesExcedente,
   temCondicoes, calcularExcedentes, aplicarNoAtendimento, formatarMinutos,
@@ -587,6 +587,7 @@ const TIPO_META: Record<string, TipoMeta> = {
   carro_fechado: { badge: '🚘 Carro fechado', bg: '#EEF2FF', text: '#3730A3', clienteLabel: 'Responsável' },
   pre_reserva:   { badge: '⏳ Pedido de horário', bg: '#FEF3C7', text: '#92400E', clienteLabel: 'Passageiro' },
   transfer:   { badge: '🚗 Transfer',   bg: '#EFF6FF', text: '#1D4ED8', clienteLabel: 'Responsável' },
+  viagem:     { badge: '🧳 Viagem',     bg: '#E0F2FE', text: '#075985', clienteLabel: 'Responsável' },
   city_tour:  { badge: '🏙️ City Tour',  bg: '#F0FDF4', text: '#166534', clienteLabel: 'Cliente'     },
   diaria:     { badge: '📆 Diária',     bg: '#FFEDD5', text: '#9A3412', clienteLabel: 'Cliente'     },
   // Alexandre 2026-12-08: separou o que antes caia tudo em "Diária" com
@@ -1966,10 +1967,10 @@ export default function AgendamentosPage() {
       // KM inicial/final — só faz sentido pra corridas rodadas pelo motorista
       // da empresa (transfer, diária, city tour). Fretamento e excursão usam
       // outra estrutura de quilometragem em cobrancas_empresa.
-      km_inicial: (form.tipo_servico === 'transfer' || ehServicoDispose(form.tipo_servico)) && form.km_inicial.trim() !== ''
+      km_inicial: (ehTransferOuViagem(form.tipo_servico) || ehServicoDispose(form.tipo_servico)) && form.km_inicial.trim() !== ''
         ? lerNumero(form.km_inicial)
         : null,
-      km_final: (form.tipo_servico === 'transfer' || ehServicoDispose(form.tipo_servico)) && form.km_final.trim() !== ''
+      km_final: (ehTransferOuViagem(form.tipo_servico) || ehServicoDispose(form.tipo_servico)) && form.km_final.trim() !== ''
         ? lerNumero(form.km_final)
         : null,
       forma_pagamento: form.forma_pagamento,
@@ -4499,7 +4500,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                     - em_andamento / concluida: mostra valores salvos
                   Os INPUTS inline pra registrar KM ficam nos blocos de
                   ação (Marcar como em andamento / Marcar como concluído). */}
-              {(corridaFicha.tipo_servico === 'transfer' || ehServicoDispose(corridaFicha.tipo_servico)) && (corridaFicha.km_inicial != null || corridaFicha.km_final != null) && (() => {
+              {(ehTransferOuViagem(corridaFicha.tipo_servico) || ehServicoDispose(corridaFicha.tipo_servico)) && (corridaFicha.km_inicial != null || corridaFicha.km_final != null) && (() => {
                 const kmI = corridaFicha.km_inicial
                 const kmF = corridaFicha.km_final
                 const total = kmI != null && kmF != null && kmF >= kmI ? kmF - kmI : null
@@ -5384,7 +5385,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   💬 Enviar ficha ao cliente{voltaDaFicha ? ' (ida)' : ''}
                 </button>
                 {/* KM inicial obrigatório para iniciar corrida (transfer/diária/city_tour) */}
-                {(corridaFicha.tipo_servico === 'transfer' || ehServicoDispose(corridaFicha.tipo_servico)) ? (() => {
+                {(ehTransferOuViagem(corridaFicha.tipo_servico) || ehServicoDispose(corridaFicha.tipo_servico)) ? (() => {
                   const kmIStr = kmInicialFicha.trim()
                   const kmI = lerNumero(kmIStr)
                   const kmValido = !isNaN(kmI) && kmI >= 0
@@ -5445,7 +5446,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   💬 Reenviar ficha ao cliente{voltaDaFicha ? ' (ida)' : ''}
                 </button>
                 {/* KM final obrigatório para finalizar corrida (transfer/diária/city_tour) */}
-                {(corridaFicha.tipo_servico === 'transfer' || ehServicoDispose(corridaFicha.tipo_servico)) ? (() => {
+                {(ehTransferOuViagem(corridaFicha.tipo_servico) || ehServicoDispose(corridaFicha.tipo_servico)) ? (() => {
                   const kmFStr = kmFinalFicha.trim()
                   const kmF = lerNumero(kmFStr)
                   const kmValido = !isNaN(kmF) && kmF >= 0
@@ -5652,7 +5653,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   )}
 
                   {/* Iniciar volta */}
-                  {v.status === 'confirmada' && (v.tipo_servico === 'transfer' || ehServicoDispose(v.tipo_servico)) && (() => {
+                  {v.status === 'confirmada' && (ehTransferOuViagem(v.tipo_servico) || ehServicoDispose(v.tipo_servico)) && (() => {
                     const kmI = lerNumero(kmInicialFichaVolta)
                     const kmValido = !isNaN(kmI) && kmI >= 0
                     return (
@@ -5675,7 +5676,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   })()}
 
                   {/* Finalizar volta */}
-                  {v.status === 'em_andamento' && (v.tipo_servico === 'transfer' || ehServicoDispose(v.tipo_servico)) && (() => {
+                  {v.status === 'em_andamento' && (ehTransferOuViagem(v.tipo_servico) || ehServicoDispose(v.tipo_servico)) && (() => {
                     const kmF = lerNumero(kmFinalFichaVolta)
                     const kmValido = !isNaN(kmF) && kmF >= 0
                     const kmMenor = kmValido && v.km_inicial != null && kmF < v.km_inicial
@@ -5793,6 +5794,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 ) : (
                   <>
                     <option value="transfer">Transfer</option>
+                    <option value="viagem">Viagem</option>
                     <option value="disposicao">Disposição (por tempo)</option>
                     <option value="diaria">Diária</option>
                     <option value="turismo">Turismo</option>
@@ -5993,7 +5995,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 hora parada passada a tolerancia; diaria/city tour cobra hora
                 extra e km acima da franquia. Valores mudam a cada contratacao.
                 O motorista informa o tempo no app; o gestor lanca na ficha. */}
-            {(form.tipo_servico === 'transfer' || ehServicoDispose(form.tipo_servico)) && (() => {
+            {(ehTransferOuViagem(form.tipo_servico) || ehServicoDispose(form.tipo_servico)) && (() => {
               const ehDiaria = ehServicoDispose(form.tipo_servico)
               const algumPreenchido = [form.exc_franquia_horas, form.exc_franquia_km, form.exc_valor_hora_extra, form.exc_valor_km,
                 form.exc_tolerancia_min, form.exc_valor_hora_parada, form.exc_pct_repasse].some(v => v.trim())
@@ -6978,7 +6980,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 blocos: KM da ida (azul) e KM da volta (roxo). Cada ponta
                 grava em sua própria linha em corridas_empresa. Julimar
                 pediu isso quando ida e volta são em dias distintos. */}
-            {(form.tipo_servico === 'transfer' || ehServicoDispose(form.tipo_servico)) && (
+            {(ehTransferOuViagem(form.tipo_servico) || ehServicoDispose(form.tipo_servico)) && (
               <>
                 {(() => {
                   const kmI = lerNumero(form.km_inicial)
@@ -7064,6 +7066,54 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               </>
             )}
 
+            {/* Ordem pedida pelo Júnior (2026-12-24): valor de cada viagem, total,
+                quanto já pagou e quanto falta receber. */}
+            {/* Se é PAR ida-e-volta (criando OU editando), mostra os dois valores
+                separados + total. Antes, na edição só aparecia 'Preço' com o
+                valor da ida — o gestor não via a volta e ficava com a
+                impressão de que o valor 'subia' após salvar (na verdade o
+                card da lista mostra a soma ida+volta). */}
+            {form.ida_volta && (!corridaEditando || voltaIdEditando) ? (() => {
+              const vI = lerValor(form.preco)
+              const vV = lerValor(form.preco_volta)
+              const total = !isNaN(vI) && !isNaN(vV) ? vI + vV : null
+              return (
+                <div className="flex flex-col gap-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <Campo label="Valor ida (R$) *">
+                      <CampoValor value={form.preco}
+                        onChange={novoPreco => setForm(f => {
+                          // Se preco_volta está vazio OU espelhando o preço atual
+                          // (nunca foi editado independentemente pelo gestor),
+                          // acompanha o novo valor. Evita bug: gestor digita 160,
+                          // ativa ida-volta (volta copia 160), muda ida pra 320,
+                          // volta ficaria congelada em 160 e total no card = 480.
+                          const espelhando = f.preco_volta === f.preco || f.preco_volta === ''
+                          return {
+                            ...f,
+                            preco: novoPreco,
+                            preco_volta: (f.ida_volta && espelhando) ? novoPreco : f.preco_volta,
+                          }
+                        })} />
+                    </Campo>
+                    <Campo label="Valor volta (R$)">
+                      <CampoValor value={form.preco_volta} onChange={v => setForm(f => ({ ...f, preco_volta: v }))} />
+                    </Campo>
+                  </div>
+                  {total !== null && (
+                    <div className="rounded-xl px-3 py-2 flex items-center justify-between" style={{ background: '#E1F5EE' }}>
+                      <span className="text-xs font-medium" style={{ color: '#085041' }}>Valor total (ida + volta)</span>
+                      <span className="text-sm font-bold" style={{ color: '#0F6E56' }}>{reais(total)}</span>
+                    </div>
+                  )}
+                </div>
+              )
+            })() : (
+              <Campo label="Preço (R$) *">
+                <CampoValor value={form.preco} onChange={v => setForm(f => ({ ...f, preco: v }))} />
+              </Campo>
+            )}
+
             <Campo label="Forma de pagamento">
               <select value={form.forma_pagamento}
                 onChange={e => setForm(f => ({ ...f, forma_pagamento: e.target.value }))}
@@ -7109,12 +7159,17 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               const t = totaisDoForm()
               const falta = t.ida + (t.volta ?? 0) - lerValor(form.valor_recebido)
               return (
-                <Campo label={t.volta != null ? 'Quanto o cliente já pagou, somando ida e volta (R$)' : 'Quanto o cliente já pagou (R$)'}>
-                  <CampoValor value={form.valor_recebido} onChange={v => setForm(f => ({ ...f, valor_recebido: v }))} />
+                <div className="flex flex-col gap-2">
+                  <Campo label={t.volta != null ? 'Quanto o cliente já pagou, somando ida e volta (R$)' : 'Quanto o cliente já pagou (R$)'}>
+                    <CampoValor value={form.valor_recebido} onChange={v => setForm(f => ({ ...f, valor_recebido: v }))} />
+                  </Campo>
                   {falta > 0 && (
-                    <span className="block text-xs mt-1 font-semibold" style={{ color: '#92400E' }}>Falta receber {reais(falta)}</span>
+                    <div className="rounded-xl px-3 py-2 flex items-center justify-between" style={{ background: '#FEF3C7' }}>
+                      <span className="text-xs font-medium" style={{ color: '#92400E' }}>Valor a receber</span>
+                      <span className="text-sm font-bold" style={{ color: '#92400E' }}>{reais(falta)}</span>
+                    </div>
                   )}
-                </Campo>
+                </div>
               )
             })()}
 
@@ -7123,52 +7178,6 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 <input type="date" value={form.data_pagamento}
                   onChange={e => setForm(f => ({ ...f, data_pagamento: e.target.value }))}
                   className="campo-input" />
-              </Campo>
-            )}
-
-            {/* Se é PAR ida-e-volta (criando OU editando), mostra os dois valores
-                separados + total. Antes, na edição só aparecia 'Preço' com o
-                valor da ida — o gestor não via a volta e ficava com a
-                impressão de que o valor 'subia' após salvar (na verdade o
-                card da lista mostra a soma ida+volta). */}
-            {form.ida_volta && (!corridaEditando || voltaIdEditando) ? (() => {
-              const vI = lerValor(form.preco)
-              const vV = lerValor(form.preco_volta)
-              const total = !isNaN(vI) && !isNaN(vV) ? vI + vV : null
-              return (
-                <div className="flex flex-col gap-2">
-                  <div className="grid grid-cols-2 gap-2">
-                    <Campo label="Valor ida (R$) *">
-                      <CampoValor value={form.preco}
-                        onChange={novoPreco => setForm(f => {
-                          // Se preco_volta está vazio OU espelhando o preço atual
-                          // (nunca foi editado independentemente pelo gestor),
-                          // acompanha o novo valor. Evita bug: gestor digita 160,
-                          // ativa ida-volta (volta copia 160), muda ida pra 320,
-                          // volta ficaria congelada em 160 e total no card = 480.
-                          const espelhando = f.preco_volta === f.preco || f.preco_volta === ''
-                          return {
-                            ...f,
-                            preco: novoPreco,
-                            preco_volta: (f.ida_volta && espelhando) ? novoPreco : f.preco_volta,
-                          }
-                        })} />
-                    </Campo>
-                    <Campo label="Valor volta (R$)">
-                      <CampoValor value={form.preco_volta} onChange={v => setForm(f => ({ ...f, preco_volta: v }))} />
-                    </Campo>
-                  </div>
-                  {total !== null && (
-                    <div className="rounded-xl px-3 py-2 flex items-center justify-between" style={{ background: '#E1F5EE' }}>
-                      <span className="text-xs font-medium" style={{ color: '#085041' }}>Total (ida + volta)</span>
-                      <span className="text-sm font-bold" style={{ color: '#0F6E56' }}>{reais(total)}</span>
-                    </div>
-                  )}
-                </div>
-              )
-            })() : (
-              <Campo label="Preço (R$) *">
-                <CampoValor value={form.preco} onChange={v => setForm(f => ({ ...f, preco: v }))} />
               </Campo>
             )}
 
@@ -7293,7 +7302,12 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
             </button>
           </div>
 
-          <style jsx>{`
+          {/* global: SelectHorario e outros componentes daqui também usam a classe.
+              No iPhone o campo de data ignora a largura e cobria o horário. */}
+          <style jsx global>{`
+            @supports (-webkit-touch-callout: none) {
+              input[type="date"].campo-input { -webkit-appearance: none; appearance: none; min-width: 0; min-height: 46px; }
+            }
             .campo-input {
               width: 100%; padding: 10px 12px; border-radius: 12px;
               border: 1px solid #e5e7eb; font-size: 16px; color: #222;

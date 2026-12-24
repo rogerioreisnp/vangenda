@@ -58,6 +58,7 @@ export async function POST(req: NextRequest) {
     : tipo_servico === 'city_tour' ? 'City tour'
     : tipo_servico === 'disposicao' ? 'Disposição'
     : tipo_servico === 'turismo' ? 'Turismo'
+    : tipo_servico === 'viagem' ? 'Viagem'
     : 'Corrida'
   const body = `${rotula} atribuída: ${origem || '...'} → ${destino || '...'}${dataFmt ? ` · ${dataFmt}` : ''}`
   const url = corrida_id

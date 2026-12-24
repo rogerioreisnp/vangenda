@@ -23,6 +23,9 @@ const DIAS_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'
 function tipoLabel(t: string | null): string {
   if (t === 'diaria') return 'Diária'
   if (t === 'city_tour') return 'City tour'
+  if (t === 'viagem') return 'Viagem'
+  if (t === 'disposicao') return 'Disposição'
+  if (t === 'turismo') return 'Turismo'
   return 'Transfer'
 }
 
