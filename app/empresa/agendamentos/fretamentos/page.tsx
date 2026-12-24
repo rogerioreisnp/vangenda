@@ -1592,7 +1592,13 @@ export default function AgendamentosPage() {
     }
   }
 
-  function abrirEditar(c: Corrida, voltaId?: string) {
+  function abrirEditar(c: Corrida, voltaId?: string): void {
+    // Quem chama com uma ponta só (filtro da lista escondeu a outra) também
+    // precisa abrir ida e volta juntas, senão o total vai parar numa delas.
+    if (!voltaId) {
+      const outra = corridas.find(x => x.id !== c.id && saoParIdaVolta(c, x))
+      if (outra) return outra.data_hora < c.data_hora ? abrirEditar(outra, c.id) : abrirEditar(c, outra.id)
+    }
     const rotaExiste = c.rota_id != null && rotasOpcoes.some(r => r.id === c.rota_id)
     // Duas formas de ida-e-volta existirem:
     // 1. PAR — duas linhas separadas em corridas_empresa (agrupadas por
@@ -3291,6 +3297,11 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
   }
   const corridasFiltradas = (() => {
     let list = corridas.filter(c => passaPeriodo(c.data_hora.slice(0, 10)))
+    // Ida num mês e volta no outro: traz a outra ponta junto. Sozinha, a ida
+    // parecia uma viagem só pela metade do preço, e o Júnior "corrigiu" para o
+    // total, deixando a volta cobrada em dobro (2026-12-24).
+    const noPeriodo = new Set(list.map(c => c.id))
+    list = [...list, ...corridas.filter(c => !noPeriodo.has(c.id) && list.some(x => saoParIdaVolta(x, c)))]
     if (filtroRotaId) list = list.filter(c => c.rota_id === filtroRotaId)
     if (filtroStatus) list = list.filter(c => c.status === filtroStatus)
     return list
