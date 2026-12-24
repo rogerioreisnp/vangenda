@@ -143,10 +143,11 @@ export const DUVIDAS: Duvida[] = [
   {
     id: 'cadastrar-veiculos', tema: 'motoristas', so: 'transfer',
     pergunta: 'Como cadastro os veículos da empresa?',
-    busca: 'carro van onibus frota placa adicionar limite varios trocar veiculo freelancer',
+    busca: 'carro van onibus frota placa adicionar limite varios trocar veiculo freelancer foto imagem',
     passos: [
       'No menu de baixo, toque em "Motoristas" e depois na aba "Veículos".',
       'Escreva o nome do veículo, a placa, a cor e quantos lugares ele tem.',
+      'Se quiser, coloque uma foto por fora e uma por dentro. Elas saem no voucher do cliente.',
       'Toque em "+ Adicionar veículo". Não tem limite.',
       'Ao criar um atendimento, escolha o motorista e o veículo.',
       'O voucher e a ficha enviada ao cliente já saem com o motorista, o veículo e os lugares.',

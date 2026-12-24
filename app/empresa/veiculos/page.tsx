@@ -5,8 +5,17 @@ import { supabase } from '@/lib/supabase'
 import MarcaRotagenda from '@/components/MarcaRotagenda'
 import AbasMotoristasVeiculos from '@/components/AbasMotoristasVeiculos'
 import { textoLugares } from '@/lib/lugares'
+import { apagarFotosVeiculo, enviarFotoVeiculo, type VeiculoFrota } from '@/lib/fotos-veiculo'
+import FotosVeiculo from '@/components/FotosVeiculo'
 
-type Veiculo = { id: string; veiculo: string; placa: string | null; cor: string | null; capacidade: number | null }
+type Veiculo = VeiculoFrota & { id: string }
+type Lado = 'foto_externa_url' | 'foto_interna_url'
+// `previa` é o que aparece na tela; `arquivo` só existe se a foto é nova.
+type Foto = { previa: string | null; arquivo: File | null }
+const SEM_FOTOS: Record<Lado, Foto> = {
+  foto_externa_url: { previa: null, arquivo: null },
+  foto_interna_url: { previa: null, arquivo: null },
+}
 const VAZIO = { veiculo: '', placa: '', cor: '', capacidade: '' }
 
 export default function VeiculosPage() {
@@ -15,6 +24,7 @@ export default function VeiculosPage() {
   const [loading, setLoading] = useState(true)
   const [editandoId, setEditandoId] = useState<string | null>(null)
   const [form, setForm] = useState(VAZIO)
+  const [fotos, setFotos] = useState(SEM_FOTOS)
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
   const [salvo, setSalvo] = useState('')
@@ -33,12 +43,19 @@ export default function VeiculosPage() {
 
   async function carregar(eid: string) {
     const { data, error } = await supabase.from('veiculos_empresa')
-      .select('id, veiculo, placa, cor, capacidade').eq('empresa_id', eid).order('veiculo')
+      .select('id, veiculo, placa, cor, capacidade, foto_externa_url, foto_interna_url').eq('empresa_id', eid).order('veiculo')
     if (error) { setErro('Não foi possível carregar os veículos: ' + error.message); return }
     setVeiculos(data || [])
   }
 
-  function limpar() { setEditandoId(null); setForm(VAZIO); setErro('') }
+  function limpar() { setEditandoId(null); setForm(VAZIO); setFotos(SEM_FOTOS); setErro('') }
+
+  function escolherFoto(lado: Lado, arquivo: File | undefined) {
+    if (!arquivo) return
+    if (!arquivo.type.startsWith('image/')) { setErro('Escolha uma imagem (foto da galeria ou da câmera).'); return }
+    setErro('')
+    setFotos(f => ({ ...f, [lado]: { previa: URL.createObjectURL(arquivo), arquivo } }))
+  }
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault()
@@ -56,12 +73,34 @@ export default function VeiculosPage() {
     }
     setSalvando(true)
     setErro('')
-    const dados = { veiculo: form.veiculo.trim(), placa: placa || null, cor: form.cor.trim() || null, capacidade: lugares }
+    const antes = veiculos.find(v => v.id === editandoId)
+    const novas: string[] = []
+    const urls = {} as Record<Lado, string | null>
+    try {
+      for (const lado of ['foto_externa_url', 'foto_interna_url'] as Lado[]) {
+        const { arquivo, previa } = fotos[lado]
+        urls[lado] = previa
+        if (arquivo) novas.push(urls[lado] = await enviarFotoVeiculo(empresaId, arquivo))
+      }
+    } catch (err) {
+      console.error('[fotos veiculo]', err)
+      apagarFotosVeiculo(novas)
+      setSalvando(false)
+      setErro('Não foi possível enviar a foto. Tente outra foto ou salve sem ela.')
+      return
+    }
+    const dados = { veiculo: form.veiculo.trim(), placa: placa || null, cor: form.cor.trim() || null, capacidade: lugares, ...urls }
     const { data, error } = editandoId
       ? await supabase.from('veiculos_empresa').update(dados).eq('id', editandoId).select('id')
       : await supabase.from('veiculos_empresa').insert({ ...dados, empresa_id: empresaId }).select('id')
     setSalvando(false)
-    if (error || !data?.length) { setErro('Não foi possível salvar. ' + (error?.message || 'Tente novamente.')); return }
+    if (error || !data?.length) {
+      apagarFotosVeiculo(novas)
+      setErro('Não foi possível salvar. ' + (error?.message || 'Tente novamente.'))
+      return
+    }
+    // Trocadas ou removidas: o arquivo antigo não serve mais.
+    if (antes) apagarFotosVeiculo([antes.foto_externa_url, antes.foto_interna_url].filter(u => u && !Object.values(urls).includes(u)))
     limpar()
     setSalvo(`✓ ${dados.veiculo} salvo.`)
     carregar(empresaId)
@@ -71,6 +110,7 @@ export default function VeiculosPage() {
     if (!empresaId || !confirm(`Excluir "${[v.veiculo, v.placa].filter(Boolean).join(' · ')}"?\n\nAs fichas antigas continuam com o nome dele.`)) return
     const { error } = await supabase.from('veiculos_empresa').delete().eq('id', v.id)
     if (error) { setErro('Erro ao excluir: ' + error.message); return }
+    apagarFotosVeiculo([v.foto_externa_url, v.foto_interna_url])
     if (editandoId === v.id) limpar()
     setSalvo('')
     carregar(empresaId)
@@ -91,6 +131,27 @@ export default function VeiculosPage() {
         placeholder={exemplo} inputMode={chave === 'capacidade' ? 'numeric' : undefined}
         className="w-full mt-1 px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-base text-gray-800 outline-none focus:border-[#1D9E75]" />
     </label>
+  )
+
+  const campoFoto = (rotulo: string, lado: Lado) => (
+    <div>
+      <label className="block cursor-pointer">
+        <span className="text-xs font-medium text-gray-600">{rotulo}</span>
+        <span className="mt-1 rounded-xl border border-dashed border-gray-300 bg-gray-50 overflow-hidden flex items-center justify-center text-sm font-medium"
+          style={{ height: 104, color: '#0F6E56' }}>
+          {fotos[lado].previa
+            // eslint-disable-next-line @next/next/no-img-element
+            ? <img src={fotos[lado].previa!} alt={rotulo} className="w-full h-full object-cover" />
+            : '+ Foto'}
+        </span>
+        <input type="file" accept="image/*" className="sr-only" aria-label={rotulo}
+          onChange={e => { escolherFoto(lado, e.target.files?.[0]); e.target.value = '' }} />
+      </label>
+      {fotos[lado].previa && (
+        <button type="button" onClick={() => setFotos(f => ({ ...f, [lado]: { previa: null, arquivo: null } }))}
+          className="text-xs underline py-1.5 text-gray-600">Remover foto</button>
+      )}
+    </div>
   )
 
   return (
@@ -120,6 +181,13 @@ export default function VeiculosPage() {
             {campo('Cor', 'cor', 'Branca')}
           </div>
           {campo('Quantos lugares (passageiros)', 'capacidade', 'Ex: 15')}
+          <div>
+            <div className="grid grid-cols-2 gap-2">
+              {campoFoto('Foto por fora', 'foto_externa_url')}
+              {campoFoto('Foto por dentro', 'foto_interna_url')}
+            </div>
+            <p className="text-xs text-gray-600 mt-1.5">Opcional. As fotos saem no voucher do cliente.</p>
+          </div>
           {erro && <p className="text-sm" style={{ color: '#B91C1C' }}>⚠️ {erro}</p>}
           {salvo && <p className="text-sm font-semibold" style={{ color: '#0F6E56' }}>{salvo}</p>}
           <button type="submit" disabled={salvando}
@@ -137,9 +205,12 @@ export default function VeiculosPage() {
             <div className="min-w-0">
               <p className="text-sm font-semibold text-gray-800 break-words">{v.veiculo}</p>
               {(v.placa || v.cor || v.capacidade) && <p className="text-xs text-gray-500 mt-0.5">{[v.cor, v.placa, textoLugares(v.capacidade)].filter(Boolean).join(' · ')}</p>}
+              {(v.foto_externa_url || v.foto_interna_url) && (
+                <div className="mt-2"><FotosVeiculo altura={48} fotos={[v.foto_externa_url, v.foto_interna_url].filter((u): u is string => !!u)} /></div>
+              )}
             </div>
             <div className="flex gap-2 flex-shrink-0">
-              <button onClick={() => { setEditandoId(v.id); setForm({ veiculo: v.veiculo, placa: v.placa || '', cor: v.cor || '', capacidade: v.capacidade ? String(v.capacidade) : '' }); setErro(''); setSalvo(''); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+              <button onClick={() => { setEditandoId(v.id); setForm({ veiculo: v.veiculo, placa: v.placa || '', cor: v.cor || '', capacidade: v.capacidade ? String(v.capacidade) : '' }); setFotos({ foto_externa_url: { previa: v.foto_externa_url, arquivo: null }, foto_interna_url: { previa: v.foto_interna_url, arquivo: null } }); setErro(''); setSalvo(''); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
                 className="px-3 py-2 rounded-lg text-xs font-medium" style={{ background: '#E1F5EE', color: '#0F6E56' }}>Editar</button>
               <button onClick={() => excluir(v)}
                 className="px-3 py-2 rounded-lg text-xs font-medium" style={{ background: '#FCEBEB', color: '#A32D2D' }}>Excluir</button>

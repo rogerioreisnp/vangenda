@@ -60,7 +60,7 @@ export type VoucherCliente = {
 }
 
 // `veiculo` ja vem pronto: "Van · Branca · ABC1D23 · 15 lugares".
-export type VoucherMotorista = { nome: string; telefone?: string | null; veiculo?: string | null; cnh?: { numero: string; vencimento: string | null } | null }
+export type VoucherMotorista = { nome: string; telefone?: string | null; veiculo?: string | null; cnh?: { numero: string; vencimento: string | null } | null; fotos?: string[] }
 
 export type VoucherAtendimento = {
   numero: string | null            // formato exibido, ex: "123-2026"
@@ -307,11 +307,22 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
             <View style={s.faixa}><Text style={s.faixaTitulo}>Motorista e veículo</Text></View>
             <View style={s.bloco2col}>
               {motoristas.map(({ trecho, m }) => (
-                <View key={trecho} style={s.coluna}>
+                // Um motorista: fotos a direita. Ida e volta diferentes: embaixo de cada um.
+                <View key={trecho} style={motoristas.length === 1 ? { ...s.coluna, flexDirection: 'row', gap: 12 } : s.coluna}>
+                  <View style={motoristas.length === 1 ? { flex: 1 } : {}}>
                   <Text style={s.label}>{trecho ? `${trecho}: ` : ''}{m!.nome}</Text>
                   {m!.telefone && <Text style={s.valor}>Celular: {m!.telefone}</Text>}
                   {m!.veiculo && <Text style={s.valor}>Veículo: {m!.veiculo}</Text>}
                   {m!.cnh && <Text style={s.valor}>CNH: {m!.cnh.numero}{m!.cnh.vencimento ? ` · válida até ${fmtData(m!.cnh.vencimento)}` : ''}</Text>}
+                  </View>
+                  {!!m!.fotos?.length && (
+                    <View style={{ flexDirection: 'row', gap: 6, marginTop: motoristas.length === 1 ? 0 : 6 }}>
+                      {m!.fotos.map(url => (
+                        // eslint-disable-next-line jsx-a11y/alt-text
+                        <Image key={url} src={url} style={{ width: 112, height: 80, objectFit: 'cover', borderRadius: 4 }} />
+                      ))}
+                    </View>
+                  )}
                 </View>
               ))}
             </View>

@@ -1,5 +1,6 @@
 'use client'
-import { textoLugares } from '@/lib/lugares'
+import { fotosDoVeiculo, nomeVeiculo, type VeiculoFrota } from '@/lib/fotos-veiculo'
+import FotosVeiculo from '@/components/FotosVeiculo'
 import { jaPago, reais, seloPagamento } from '@/lib/pagamento-corrida'
 import PagamentoParcial from '@/components/PagamentoParcial'
 import MarcaRotagenda from '@/components/MarcaRotagenda'
@@ -759,7 +760,8 @@ export default function AgendamentosPage() {
   const searchParams = useSearchParams()
   const [empresaId, setEmpresaId] = useState<string | null>(null)
   // Carros da empresa (aba Veículos), que qualquer motorista pode dirigir.
-  const [frota, setFrota] = useState<string[]>([])
+  const [carrosEmpresa, setCarrosEmpresa] = useState<VeiculoFrota[]>([])
+  const frota = carrosEmpresa.map(nomeVeiculo)
   // Menor data_hora de corrida ja no estado — enquanto o gestor ficar num
   // periodo coberto, nada de rede. Quando pedir um range anterior (ex:
   // "mes passado" numa empresa com muito volume), o useEffect abaixo busca
@@ -1331,10 +1333,10 @@ export default function AgendamentosPage() {
 
   useEffect(() => {
     if (!empresaId || tipoOperacao === 'rota_fixa') return
-    supabase.from('veiculos_empresa').select('veiculo, cor, placa, capacidade').eq('empresa_id', empresaId).order('veiculo')
+    supabase.from('veiculos_empresa').select('veiculo, cor, placa, capacidade, foto_externa_url, foto_interna_url').eq('empresa_id', empresaId).order('veiculo')
       .then(({ data, error }) => {
         if (error) { console.error('[frota]', error.message); return }
-        setFrota((data || []).map(v => [v.veiculo, v.cor, v.placa, textoLugares(v.capacidade)].filter(Boolean).join(' · ')))
+        setCarrosEmpresa(data || [])
       })
   }, [empresaId, tipoOperacao])
 
@@ -3857,10 +3859,12 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
         const motoristaDoc = (x: Corrida) => {
           const m = x.motorista_id ? motoristaInfo(x, x.motorista_id) : null
           if (!m) return null
+          const veiculo = x.veiculo_atribuido || [m.veiculo, m.cor, m.placa].filter(Boolean).join(' · ') || null
           return {
             nome: m.nome,
             telefone: m.telefone,
-            veiculo: x.veiculo_atribuido || [m.veiculo, m.cor, m.placa].filter(Boolean).join(' · ') || null,
+            veiculo,
+            fotos: fotosDoVeiculo(veiculo, carrosEmpresa),
             cnh: m.cnh_numero ? { numero: m.cnh_numero, vencimento: m.cnh_vencimento ?? null } : null,
           }
         }
@@ -5142,6 +5146,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                         ))}
                       </select>
                     )}
+                    {motoristaFicha && <FotosVeiculo fotos={fotosDoVeiculo(veiculoFicha, carrosEmpresa)} />}
                     {/* Botão "Salvar motorista" aparece só quando o seletor
                         mostra alguém diferente do motorista já salvo, ou o
                         veiculo escolhido mudou. Evita ruído quando o gestor
@@ -5524,6 +5529,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                           ))}
                         </select>
                       )}
+                      {motoristaFichaVolta && <FotosVeiculo fotos={fotosDoVeiculo(veiculoFichaVolta, carrosEmpresa)} />}
                       {(motoristaFichaVolta !== (v.motorista_id ?? '') || veiculoFichaVolta !== (v.veiculo_atribuido ?? '')) && (
                         <button
                           onClick={() => atribuirMotoristaInline(v, motoristaFichaVolta, veiculoFichaVolta)}
@@ -5808,6 +5814,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   </option>
                   {veiculosParaEscolher(form.motorista_id, form.veiculo).map(v => <option key={v} value={v}>{v}</option>)}
                 </select>
+                {form.veiculo && <div className="mt-2"><FotosVeiculo fotos={fotosDoVeiculo(form.veiculo, carrosEmpresa)} /></div>}
               </Campo>
             )}
 
