@@ -261,6 +261,7 @@ type FormCorrida = {
   // tinha motoristas diferentes, a volta era sobrescrita no save (relatado
   // por cliente do 19 98124-0699, 2026-11-21).
   motorista_id_volta: string
+  veiculo: string // só no atendimento novo; vazio = carro do motorista
   observacoes: string
   // Lista dos anexos JA ENVIADOS pra storage (array de URLs). O form sobe o
   // arquivo na hora que o gestor seleciona e adiciona a URL a esta lista;
@@ -321,6 +322,7 @@ const FORM_VAZIO: FormCorrida = {
   pagador_repasse: 'empresa',
   valor_repasse_volta: '',
   motorista_id_volta: '',
+  veiculo: '',
   observacoes: '',
   anexos_observacoes_urls: [],
   anexos_observacoes_volta_urls: [],
@@ -748,6 +750,8 @@ const COLS_CORRIDAS = 'id, rota_id, cliente_id, origem, destino, data_hora, crea
 export default function AgendamentosPage() {
   const searchParams = useSearchParams()
   const [empresaId, setEmpresaId] = useState<string | null>(null)
+  // Carros da empresa (aba Veículos), que qualquer motorista pode dirigir.
+  const [frota, setFrota] = useState<string[]>([])
   // Menor data_hora de corrida ja no estado — enquanto o gestor ficar num
   // periodo coberto, nada de rede. Quando pedir um range anterior (ex:
   // "mes passado" numa empresa com muito volume), o useEffect abaixo busca
@@ -1310,6 +1314,15 @@ export default function AgendamentosPage() {
     }
   }, [empresaId, loading, tipoOperacao])
 
+  useEffect(() => {
+    if (!empresaId || tipoOperacao === 'rota_fixa') return
+    supabase.from('veiculos_empresa').select('veiculo, cor, placa').eq('empresa_id', empresaId).order('veiculo')
+      .then(({ data, error }) => {
+        if (error) { console.error('[frota]', error.message); return }
+        setFrota((data || []).map(v => [v.veiculo, v.cor, v.placa].filter(Boolean).join(' · ')))
+      })
+  }, [empresaId, tipoOperacao])
+
   async function carregarDados() {
     const { data: { session } } = await supabase.auth.getSession()
     if (!session) return
@@ -1618,6 +1631,7 @@ export default function AgendamentosPage() {
       // Motorista da volta: enche se a linha da volta tiver um proprio e for
       // diferente do da ida. Se for igual, fica em branco pra manter a logica
       // "em branco = mesmo da ida". Link publico e uma linha so, nao tem.
+      veiculo: '',
       motorista_id_volta: volta && volta.motorista_id && volta.motorista_id !== c.motorista_id
         ? volta.motorista_id
         : '',
@@ -2200,9 +2214,9 @@ export default function AgendamentosPage() {
       // Motorista ja atribuido na criacao? Assume o primeiro veiculo
       // cadastrado dele como padrao (o form grande nao tem campo de
       // veiculo). Pedido Julimar 2026-08-13.
-      const veiculoPadraoNovo = camposComuns.motorista_id
+      const veiculoPadraoNovo = form.veiculo || (camposComuns.motorista_id
         ? (veiculosDoMotorista(camposComuns.motorista_id as string)[0] ?? null)
-        : null
+        : null)
       // Atendimento novo (ou duplicado) leva so as condicoes de excedente —
       // nada lancado ainda. A volta herda as mesmas condicoes pelo spread.
       const base = { empresa_id: empresaId, status: 'confirmada', ...camposComuns, veiculo_atribuido: veiculoPadraoNovo, excedentes: montarExcedentes(null) }
@@ -2319,6 +2333,7 @@ export default function AgendamentosPage() {
   // Dispara push notification pro motorista quando o gestor atribui uma
   // corrida a ele. Fire-and-forget — se falhar não trava o fluxo do salvar.
   async function notificarMotoristaAtribuido(motoristasEmpresaId: string, corridaId: string, origem: string, destino: string, dataHora: string, tipoServico: string | null) {
+    if (motoristaSemApp(motoristasEmpresaId)) return
     const headers = await cabecalhoComLogin()
     fetch('/api/notificar-motorista', {
       method: 'POST',
@@ -2564,6 +2579,20 @@ export default function AgendamentosPage() {
     const legado = [m.veiculo, m.cor, m.placa].filter(Boolean).join(' · ')
     return legado ? [legado] : []
   }
+
+  // Opções do seletor: carros do motorista, depois os da empresa. Mantém o que
+  // já está gravado no atendimento, mesmo que o carro tenha sido excluído.
+  function veiculosParaEscolher(motoristaId: string, atual = ''): string[] {
+    return Array.from(new Set([...veiculosDoMotorista(motoristaId), ...frota, atual].filter(Boolean)))
+  }
+
+  // Trocou o motorista na ficha: carro dele; se não tem, mantém o da empresa.
+  function veiculoAoTrocar(motoristaId: string, atual: string): string {
+    return veiculosDoMotorista(motoristaId)[0] ?? (motoristaId && frota.includes(atual) ? atual : '')
+  }
+
+  const motoristaSemApp = (motoristaId: string | null) =>
+    motoristasOpcoes.some(m => m.id === motoristaId && !m.user_id)
 
   function diaSemana(dataHora: string): string {
     const dias = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado']
@@ -5030,7 +5059,13 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                     fazia ligando ("será que ele viu?"). Três estados, cada um
                     com uma ação diferente da parte dele. */}
                 {corridaFicha.motorista_id && (
-                  corridaFicha.motorista_confirmado_em ? (
+                  motoristaSemApp(corridaFicha.motorista_id) ? (
+                    <div className="rounded-xl px-3 py-2" style={{ background: '#F3F4F6', border: '1px solid #E5E7EB' }}>
+                      <p className="text-xs text-gray-700">
+                        Este motorista não usa o aplicativo. Envie a ficha pelo WhatsApp e marque aqui o início e o fim.
+                      </p>
+                    </div>
+                  ) : corridaFicha.motorista_confirmado_em ? (
                     <div className="rounded-xl px-3 py-2" style={{ background: '#E1F5EE', border: '1px solid #9FE1CB' }}>
                       <p className="text-xs font-semibold" style={{ color: '#085041' }}>
                         ✓ Motorista confirmou às {horaLocal(corridaFicha.motorista_confirmado_em)}h
@@ -5060,7 +5095,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   <>
                     <select
                       value={motoristaFicha}
-                      onChange={e => { setMotoristaFicha(e.target.value); setVeiculoFicha(veiculosDoMotorista(e.target.value)[0] ?? '') }}
+                      onChange={e => { setMotoristaFicha(e.target.value); setVeiculoFicha(veiculoAoTrocar(e.target.value, veiculoFicha)) }}
                       className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm text-gray-700 bg-white outline-none">
                       <option value="">Selecione o motorista...</option>
                       {opcaoMotoristaDesativado(motoristaFicha)}
@@ -5070,13 +5105,13 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                         algum cadastrado. Pedido do Julimar 2026-08-05:
                         cliente as vezes exige um veiculo especifico (ex:
                         precisa ser numa van) e o motorista pode ter varios. */}
-                    {motoristaFicha && veiculosDoMotorista(motoristaFicha).length > 0 && (
+                    {motoristaFicha && veiculosParaEscolher(motoristaFicha).length > 0 && (
                       <select
                         value={veiculoFicha}
                         onChange={e => setVeiculoFicha(e.target.value)}
                         className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm text-gray-700 bg-white outline-none">
                         <option value="">Veículo a definir</option>
-                        {veiculosDoMotorista(motoristaFicha).map(v => (
+                        {veiculosParaEscolher(motoristaFicha, veiculoFicha).map(v => (
                           <option key={v} value={v}>🚐 {v}</option>
                         ))}
                       </select>
@@ -5094,7 +5129,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                         {confirmandoFicha
                           ? 'Salvando…'
                           : motoristaFicha
-                          ? '💾 Salvar motorista (notifica ele agora)'
+                          ? (motoristaSemApp(motoristaFicha) ? '💾 Salvar motorista' : '💾 Salvar motorista (notifica ele agora)')
                           : '💾 Remover motorista atual'}
                       </button>
                     )}
@@ -5444,21 +5479,21 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                       </p>
                       <select
                         value={motoristaFichaVolta}
-                        onChange={e => { setMotoristaFichaVolta(e.target.value); setVeiculoFichaVolta(veiculosDoMotorista(e.target.value)[0] ?? '') }}
+                        onChange={e => { setMotoristaFichaVolta(e.target.value); setVeiculoFichaVolta(veiculoAoTrocar(e.target.value, veiculoFichaVolta)) }}
                         className="w-full px-3 py-2.5 rounded-xl border text-sm text-gray-700 bg-white outline-none"
                         style={{ borderColor: '#AFA9EC' }}>
                         <option value="">Selecione o motorista...</option>
                         {opcaoMotoristaDesativado(motoristaFichaVolta)}
                         {optionsMotoristaAgrupadas()}
                       </select>
-                      {motoristaFichaVolta && veiculosDoMotorista(motoristaFichaVolta).length > 0 && (
+                      {motoristaFichaVolta && veiculosParaEscolher(motoristaFichaVolta).length > 0 && (
                         <select
                           value={veiculoFichaVolta}
                           onChange={e => setVeiculoFichaVolta(e.target.value)}
                           className="w-full px-3 py-2.5 rounded-xl border text-sm text-gray-700 bg-white outline-none"
                           style={{ borderColor: '#AFA9EC' }}>
                           <option value="">Veículo a definir</option>
-                          {veiculosDoMotorista(motoristaFichaVolta).map(v2 => (
+                          {veiculosParaEscolher(motoristaFichaVolta, veiculoFichaVolta).map(v2 => (
                             <option key={v2} value={v2}>🚐 {v2}</option>
                           ))}
                         </select>
@@ -5472,7 +5507,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                           {confirmandoFicha
                             ? 'Salvando…'
                             : motoristaFichaVolta
-                            ? '💾 Salvar motorista da volta (notifica ele agora)'
+                            ? (motoristaSemApp(motoristaFichaVolta) ? '💾 Salvar motorista da volta' : '💾 Salvar motorista da volta (notifica ele agora)')
                             : '💾 Remover motorista da volta'}
                         </button>
                       )}
@@ -5735,6 +5770,20 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 })()}
               </select>
             </Campo>
+
+            {/* Só no atendimento novo; depois de criado, troca-se na ficha. */}
+            {!corridaEditando && frota.length > 0 && (
+              <Campo label="Veículo">
+                <select value={form.veiculo} onChange={e => setForm(f => ({ ...f, veiculo: e.target.value }))}
+                  className="campo-input">
+                  <option value="">
+                    {form.motorista_id && veiculosDoMotorista(form.motorista_id)[0]
+                      ? `Carro do motorista: ${veiculosDoMotorista(form.motorista_id)[0]}` : 'A definir'}
+                  </option>
+                  {veiculosParaEscolher(form.motorista_id, form.veiculo).map(v => <option key={v} value={v}>{v}</option>)}
+                </select>
+              </Campo>
+            )}
 
             {/* Motorista da VOLTA — par ida-volta (criando ou editando o par).
                 Em branco = mesmo motorista da ida. Preenchido = motorista

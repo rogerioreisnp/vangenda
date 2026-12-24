@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
+import { criarLoginMotorista, desfazerLoginMotorista } from '@/lib/login-motorista'
 
 export async function POST(req: NextRequest) {
   const supabaseAdmin = createClient(
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Acesso negado' }, { status: 403 })
     }
 
-    const { nome, email, senha, telefone, veiculo, placa, cor, veiculos, cnhNumero, cnhVencimento, idiomas } = await req.json()
+    const { nome, email, senha, telefone, veiculo, placa, cor, veiculos, cnhNumero, cnhVencimento, idiomas, modoRepasse, percentualRepasse } = await req.json()
 
     // `veiculos` (array) é o formato novo (múltiplos veículos). Se não vier,
     // cai pro formato antigo (veiculo/placa/cor únicos) por compatibilidade.
@@ -39,75 +40,34 @@ export async function POST(req: NextRequest) {
         ? veiculos
         : (veiculo || placa || cor) ? [{ veiculo, placa, cor }] : []
 
-    if (!nome?.trim() || !email?.trim() || !senha) {
-      return NextResponse.json({ error: 'Nome, e-mail e senha são obrigatórios' }, { status: 400 })
+    if (!nome?.trim()) {
+      return NextResponse.json({ error: 'Nome é obrigatório' }, { status: 400 })
     }
-    if (senha.length < 6) {
-      return NextResponse.json({ error: 'A senha deve ter no mínimo 6 caracteres' }, { status: 400 })
+    const modo = modoRepasse === 'percentual' || modoRepasse === 'valor_fixo' ? modoRepasse : null
+    const pct = modo === 'percentual' && percentualRepasse != null ? Number(percentualRepasse) : null
+    if (pct !== null && !(pct >= 0 && pct <= 100)) {
+      return NextResponse.json({ error: 'Percentual de repasse deve estar entre 0 e 100' }, { status: 400 })
     }
 
-    const emailNorm = email.trim().toLowerCase()
-    console.log('[criar-motorista] Iniciando para email:', emailNorm)
-
-    // ── Passo 1: criar usuário no Auth ──────────────────────────────────────
-    const { data: authData, error: errUser } = await supabaseAdmin.auth.admin.createUser({
-      email: emailNorm,
-      password: senha,
-      email_confirm: true,
-      user_metadata: {
-        tipo: 'motorista_empresa',
-        nome: nome.trim(),
-        telefone: telefone?.trim() || null,
-      },
-    })
-
-    if (errUser) {
-      console.error('[criar-motorista] Erro ao criar auth user:', errUser.message)
-      const msg = errUser.message.toLowerCase()
-      // GoTrue retorna mensagens variadas para email duplicado ou constraint violation
-      if (
-        msg.includes('already') ||
-        msg.includes('registered') ||
-        msg.includes('exists') ||
-        msg.includes('database error creating new user') ||
-        (errUser as any).status === 422
-      ) {
-        return NextResponse.json({ error: 'Este e-mail já está em uso' }, { status: 400 })
+    // ── Passos 1 e 2: login no aplicativo (opcional no transfer) ─────────────
+    // Na rota fixa o login é obrigatório: os passageiros agendados ficam
+    // ligados à conta do motorista.
+    if (email?.trim() || senha) {
+      if (!email?.trim() || !senha) {
+        return NextResponse.json({ error: 'Para dar acesso ao aplicativo, preencha o e-mail e a senha' }, { status: 400 })
       }
-      throw errUser
+      const login = await criarLoginMotorista(supabaseAdmin, {
+        nome: nome.trim(), email, senha: String(senha), telefone: telefone?.trim() || null, emailGestor: user.email,
+      })
+      if ('erro' in login) return NextResponse.json({ error: login.erro }, { status: login.status })
+      motoristaId = login.id
+    } else {
+      const { data: empresa } = await supabaseAdmin
+        .from('empresas').select('tipo_operacao').eq('id', gestor.empresa_id).single()
+      if (!empresa || empresa.tipo_operacao === 'rota_fixa') {
+        return NextResponse.json({ error: 'Nome, e-mail e senha são obrigatórios' }, { status: 400 })
+      }
     }
-
-    if (!authData?.user) {
-      console.error('[criar-motorista] createUser retornou sem user e sem erro')
-      return NextResponse.json({ error: 'Erro inesperado ao criar usuário' }, { status: 500 })
-    }
-
-    motoristaId = authData.user.id
-    console.log('[criar-motorista] Auth user criado, id:', motoristaId)
-
-    // ── Passo 2: upsert em motoristas ────────────────────────────────────────
-    // Usa upsert porque pode existir um trigger no banco que já criou o registro
-    // automaticamente ao inserir em auth.users (padrão do app individual).
-    const { error: errMot } = await supabaseAdmin
-      .from('motoristas')
-      .upsert(
-        {
-          id: motoristaId,
-          nome: nome.trim(),
-          telefone: telefone?.trim() || null,
-          assinatura_status: 'ativo',
-          assinatura_expira: '2099-12-31T23:59:59Z',
-        },
-        { onConflict: 'id' }
-      )
-
-    if (errMot) {
-      console.error('[criar-motorista] Erro no upsert motoristas:', errMot.message)
-      await rollback(supabaseAdmin, motoristaId, false)
-      throw errMot
-    }
-
-    console.log('[criar-motorista] Upsert motoristas OK')
 
     // ── Passo 3: inserir em motoristas_empresa ────────────────────────────────
     // Colunas legadas veiculo/placa/cor guardam o "veículo principal" (o
@@ -125,6 +85,8 @@ export async function POST(req: NextRequest) {
         placa: principal?.placa?.trim() || null,
         cor: principal?.cor?.trim() || null,
         status: 'ativo',
+        modo_repasse: modo,
+        percentual_repasse: pct,
         cnh_numero: cnhNumero?.trim() || null,
         cnh_vencimento: cnhVencimento || null,
         idiomas: Array.isArray(idiomas) && idiomas.length > 0
@@ -136,7 +98,7 @@ export async function POST(req: NextRequest) {
 
     if (errMotEmp) {
       console.error('[criar-motorista] Erro no insert motoristas_empresa:', errMotEmp.message)
-      await rollback(supabaseAdmin, motoristaId, true)
+      if (motoristaId) await desfazerLoginMotorista(supabaseAdmin, motoristaId)
       throw errMotEmp
     }
 
@@ -161,27 +123,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    console.log('[criar-motorista] Concluído com sucesso para:', emailNorm)
     return NextResponse.json({ success: true })
   } catch (err: any) {
-    // Se chegou aqui sem rollback ter sido chamado, ainda temos motoristaId no escopo
-    // (ex: erro inesperado antes dos passos acima). Não fazemos rollback cego aqui
-    // pois os blocos acima já chamam rollback com informação contextual.
     return NextResponse.json(
       { error: err.message || 'Erro ao criar motorista' },
       { status: 500 }
     )
   }
-}
-
-async function rollback(supabaseAdmin: any, motoristaId: string, deletarMotoristas: boolean) {
-  console.log('[criar-motorista] Iniciando rollback para id:', motoristaId)
-  if (deletarMotoristas) {
-    const { error } = await supabaseAdmin.from('motoristas').delete().eq('id', motoristaId)
-    if (error) console.error('[criar-motorista] Rollback motoristas falhou:', error.message)
-    else console.log('[criar-motorista] Rollback: registro motoristas removido')
-  }
-  const { error } = await (supabaseAdmin.auth as any).admin.deleteUser(motoristaId)
-  if (error) console.error('[criar-motorista] Rollback auth user falhou:', error.message)
-  else console.log('[criar-motorista] Rollback: auth user removido')
 }

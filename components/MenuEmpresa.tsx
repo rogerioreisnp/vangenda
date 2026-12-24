@@ -30,6 +30,7 @@ export default function MenuEmpresa({ tipoOperacao }: { tipoOperacao: string }) 
           const ativo = agendamentos
             ? pathname.startsWith('/empresa/agendamentos') || pathname === '/dashboard/agenda'
             : pathname === item.href
+              || (item.href === '/empresa/motoristas' && pathname === '/empresa/veiculos')
               || (item.href === '/empresa/financeiro' && pathname === '/dashboard/financeiro')
           return (
             <Link key={item.href} href={href}

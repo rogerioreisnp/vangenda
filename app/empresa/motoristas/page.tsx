@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { ordenarFavNome } from '@/lib/favoritos'
+import AbasMotoristasVeiculos from '@/components/AbasMotoristasVeiculos'
+import { apagarRascunho, guardarRascunho, lerRascunho } from '@/lib/rascunho-motorista'
 import BotaoFavorito from '@/components/BotaoFavorito'
 import { IDIOMAS, normalizarIdiomas, idiomaDe } from '@/lib/idiomas'
 
@@ -65,16 +67,34 @@ type FormMotorista = {
   veiculos: VeiculoMotorista[]
 }
 
+const formVazio = (): FormMotorista => ({ nome: '', email: '', senha: '', telefone: '', modo_repasse: '', percentual_repasse: '', valor_fixo_repasse: '', cnh_numero: '', cnh_vencimento: '', idiomas: [], veiculos: [{ ...VEICULO_VAZIO }] })
+
 export default function MotoristasPage() {
   const [empresaId, setEmpresaId] = useState<string | null>(null)
   const [motoristas, setMotoristas] = useState<Motorista[]>([])
   const [loading, setLoading] = useState(true)
   const [modalAberto, setModalAberto] = useState(false)
   const [editando, setEditando] = useState<Motorista | null>(null)
-  const [form, setForm] = useState<FormMotorista>({ nome: '', email: '', senha: '', telefone: '', modo_repasse: '', percentual_repasse: '', valor_fixo_repasse: '', cnh_numero: '', cnh_vencimento: '', idiomas: [], veiculos: [{ ...VEICULO_VAZIO }] })
+  const [form, setForm] = useState<FormMotorista>(formVazio)
   const [salvando, setSalvando] = useState(false)
   const salvandoRef = useRef(false)
   const [erro, setErro] = useState('')
+  const [tipoOperacao, setTipoOperacao] = useState<string | null>(null)
+  // Login do motorista é opcional no transfer. Na rota fixa continua
+  // obrigatório: o passageiro agendado fica ligado à conta dele.
+  const [darAcesso, setDarAcesso] = useState(false)
+  const [recuperado, setRecuperado] = useState(false)
+  const transfer = !!tipoOperacao && tipoOperacao !== 'rota_fixa'
+  const semLogin = editando ? !editando.user_id : true
+  const pedeLogin = !(transfer && semLogin) || darAcesso
+
+  // Cadastro novo: guarda o que está sendo digitado (menos a senha).
+  useEffect(() => {
+    if (!modalAberto || editando || !empresaId) return
+    const { senha: _s, ...digitado } = form
+    const { senha: _v, ...vazio } = formVazio()
+    if (JSON.stringify(digitado) !== JSON.stringify(vazio)) guardarRascunho(empresaId, { ...form, darAcesso })
+  }, [form, darAcesso, modalAberto, editando, empresaId])
 
   useEffect(() => { carregarDados() }, [])
 
@@ -92,13 +112,14 @@ export default function MotoristasPage() {
 
     const { data: empresa } = await supabase
       .from('empresas')
-      .select('id')
+      .select('id, tipo_operacao')
       .eq('id', gestor.empresa_id)
       .single()
 
     if (!empresa) return
 
     setEmpresaId(empresa.id)
+    setTipoOperacao(empresa.tipo_operacao || 'transfer')
 
     const { data: mots } = await supabase
       .from('motoristas_empresa')
@@ -117,13 +138,19 @@ export default function MotoristasPage() {
 
   function abrirAdicionar() {
     setEditando(null)
-    setForm({ nome: '', email: '', senha: '', telefone: '', modo_repasse: '', percentual_repasse: '', valor_fixo_repasse: '', cnh_numero: '', cnh_vencimento: '', idiomas: [], veiculos: [{ ...VEICULO_VAZIO }] })
+    const rascunho = empresaId ? lerRascunho(empresaId) : null
+    const { darAcesso: acesso, ...digitado } = rascunho ?? {}
+    setForm({ ...formVazio(), ...digitado, senha: '' })
+    setDarAcesso(!!acesso)
+    setRecuperado(!!rascunho)
     setErro('')
     setModalAberto(true)
   }
 
   function abrirEditar(m: Motorista) {
     setEditando(m)
+    setDarAcesso(false)
+    setRecuperado(false)
     const veiculosCarregados = (m.veiculos && m.veiculos.length > 0)
       ? m.veiculos.map(v => ({ id: v.id, veiculo: v.veiculo || '', placa: v.placa || '', cor: v.cor || '' }))
       : [{ ...VEICULO_VAZIO }]
@@ -155,7 +182,11 @@ export default function MotoristasPage() {
 
     try {
       if (editando) {
-        if (form.senha && form.senha.length < 6) {
+        if (transfer && semLogin && darAcesso && (!form.email.trim() || !form.senha)) {
+          setErro('Para dar acesso ao aplicativo, preencha o e-mail e a senha.')
+          return
+        }
+        if (pedeLogin && form.senha && form.senha.length < 6) {
           setErro('A nova senha deve ter no mínimo 6 caracteres')
           return
         }
@@ -218,7 +249,7 @@ export default function MotoristasPage() {
           if (errVeiculos) { setErro('Erro ao salvar veículos: ' + errVeiculos.message); return }
         }
 
-        if (form.email.trim() || form.senha) {
+        if (pedeLogin && (form.email.trim() || form.senha)) {
           const { data: { session } } = await supabase.auth.getSession()
           if (!session) { setErro('Sessão expirada. Recarregue a página.'); return }
 
@@ -239,9 +270,14 @@ export default function MotoristasPage() {
           if (!res.ok) { setErro(json.error || 'Erro ao atualizar credenciais'); return }
         }
       } else {
-        if (!form.email.trim()) { setErro('E-mail é obrigatório'); return }
-        if (!form.senha) { setErro('Senha é obrigatória'); return }
-        if (form.senha.length < 6) { setErro('A senha deve ter no mínimo 6 caracteres'); return }
+        if (pedeLogin) {
+          if (!form.email.trim()) { setErro('E-mail é obrigatório'); return }
+          if (!form.senha) { setErro('Senha é obrigatória'); return }
+          if (form.senha.length < 6) { setErro('A senha deve ter no mínimo 6 caracteres'); return }
+        }
+        const pctTexto = form.percentual_repasse.replace(',', '.').trim()
+        const pct = form.modo_repasse === 'percentual' && pctTexto ? Number(pctTexto) : null
+        if (pct !== null && !(pct >= 0 && pct <= 100)) { setErro('Percentual de repasse deve estar entre 0 e 100'); return }
 
         const { data: { session } } = await supabase.auth.getSession()
         if (!session) { setErro('Sessão expirada. Recarregue a página.'); return }
@@ -254,8 +290,10 @@ export default function MotoristasPage() {
           },
           body: JSON.stringify({
             nome: form.nome.trim(),
-            email: form.email.trim(),
-            senha: form.senha,
+            email: pedeLogin ? form.email.trim() : null,
+            senha: pedeLogin ? form.senha : null,
+            modoRepasse: form.modo_repasse || null,
+            percentualRepasse: pct,
             telefone: form.telefone.trim() || null,
             cnhNumero: form.cnh_numero.trim() || null,
             cnhVencimento: form.cnh_vencimento || null,
@@ -267,7 +305,12 @@ export default function MotoristasPage() {
         })
 
         const json = await res.json()
-        if (!res.ok) { setErro(json.error || 'Erro ao adicionar motorista'); return }
+        if (!res.ok) {
+          setErro((json.error || 'Erro ao adicionar motorista')
+            + (transfer && /e-mail (é|já)/.test(json.error || '') ? ' Se ele não vai usar o aplicativo, desligue a opção "Dar acesso ao aplicativo".' : ''))
+          return
+        }
+        apagarRascunho(empresaId)
       }
 
       setModalAberto(false)
@@ -381,6 +424,7 @@ export default function MotoristasPage() {
       </div>
 
       <div className="px-4 py-4 flex flex-col gap-3">
+        {transfer && <AbasMotoristasVeiculos ativa="motoristas" />}
 
         <button
           onClick={abrirAdicionar}
@@ -403,6 +447,9 @@ export default function MotoristasPage() {
                     <p className="text-sm font-semibold text-gray-800">{m.nome}</p>
                     {m.telefone && (
                       <p className="text-xs text-gray-400 mt-0.5">{m.telefone}</p>
+                    )}
+                    {!m.user_id && (
+                      <p className="text-xs text-gray-500 mt-0.5">Sem acesso ao aplicativo</p>
                     )}
                     {(m.veiculos && m.veiculos.length > 0) ? (
                       <div className="mt-0.5">
@@ -528,37 +575,63 @@ export default function MotoristasPage() {
           </div>
 
           <div className="flex-1 overflow-y-auto px-4 pt-4 pb-28 flex flex-col gap-3">
+            {recuperado && (
+              <div className="rounded-xl px-4 py-3 border flex items-center justify-between gap-3" style={{ background: '#E1F5EE', borderColor: '#9FE1CB' }}>
+                <p className="text-xs" style={{ color: '#085041' }}>Recuperamos o que você já tinha digitado.</p>
+                <button type="button" className="text-xs underline flex-shrink-0 py-1" style={{ color: '#085041' }}
+                  onClick={() => { if (empresaId) apagarRascunho(empresaId); setForm(formVazio()); setDarAcesso(false); setRecuperado(false); setErro('') }}>
+                  Começar do zero
+                </button>
+              </div>
+            )}
+
             <Campo label="Nome *">
               <input value={form.nome} onChange={e => setForm(f => ({ ...f, nome: e.target.value }))}
                 placeholder="Nome completo" className="campo-input" />
             </Campo>
 
-            <Campo label={editando ? 'Novo e-mail do motorista' : 'E-mail do motorista *'}>
+            {transfer && semLogin && (
+              <label className="rounded-xl p-3 border flex items-start gap-3 cursor-pointer" style={{ background: '#F9FAFB', borderColor: '#E5E7EB' }}>
+                <input type="checkbox" checked={darAcesso} onChange={e => setDarAcesso(e.target.checked)}
+                  className="mt-0.5 w-5 h-5 flex-shrink-0" style={{ accentColor: '#0F6E56' }} />
+                <span>
+                  <span className="block text-sm font-semibold text-gray-800">Dar acesso ao aplicativo</span>
+                  <span className="block text-xs text-gray-600 mt-0.5">
+                    Com acesso, ele recebe avisos e marca início, embarque e fim. Sem acesso, você envia a ficha
+                    pelo WhatsApp. Dá para ligar depois.
+                  </span>
+                </span>
+              </label>
+            )}
+
+            {pedeLogin && (<>
+            <Campo label={editando?.user_id ? 'Novo e-mail do motorista' : 'E-mail do motorista *'}>
               {/* autoComplete="off" + name customizado bloqueia o navegador de
                   auto-preencher com o email do gestor logado — bug reportado
                   pelo Rogério onde o campo aparecia com o email do Pedro
                   Transporte em toda edição. type="text" (não email) reforça. */}
               <input value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
-                placeholder={editando ? 'Deixe em branco para manter o atual' : 'motorista@email.com'}
+                placeholder={editando?.user_id ? 'Deixe em branco para manter o atual' : 'motorista@email.com'}
                 type="text" inputMode="email"
                 autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
                 name="motorista_email_novo"
                 className="campo-input" />
-              {editando && (
+              {editando?.user_id && (
                 <p className="text-[10px] text-gray-400 mt-1">
                   O e-mail atual do motorista continua salvo. Digite aqui só se quiser trocar por outro.
                 </p>
               )}
             </Campo>
 
-            <Campo label={editando ? 'Nova senha' : 'Senha provisória *'}>
+            <Campo label={editando?.user_id ? 'Nova senha' : 'Senha provisória *'}>
               <input value={form.senha} onChange={e => setForm(f => ({ ...f, senha: e.target.value }))}
-                placeholder={editando ? 'Deixe em branco para manter a atual' : 'Mínimo 6 caracteres'}
+                placeholder={editando?.user_id ? 'Deixe em branco para manter a atual' : 'Mínimo 6 caracteres'}
                 type="password"
                 autoComplete="new-password"
                 name="motorista_senha_nova"
                 className="campo-input" />
             </Campo>
+            </>)}
 
             <Campo label="Telefone">
               <input value={form.telefone} onChange={e => setForm(f => ({ ...f, telefone: e.target.value }))}
@@ -666,6 +739,12 @@ export default function MotoristasPage() {
                 )}
               </div>
 
+              {transfer && (
+                <p className="text-xs text-gray-500">
+                  Opcional. Preencha só se ele usa sempre o mesmo carro. Os carros da empresa ficam na aba Veículos.
+                </p>
+              )}
+
               {form.veiculos.map((v, idx) => (
                 <div key={idx} className="rounded-xl border border-gray-100 p-3 flex flex-col gap-2" style={{ background: '#f9f9f7' }}>
                   <div className="flex items-center justify-between">
@@ -695,7 +774,7 @@ export default function MotoristasPage() {
               ))}
 
               {form.veiculos.length >= MAX_VEICULOS && (
-                <p className="text-[10px] text-gray-400">Limite de {MAX_VEICULOS} veículos por motorista.</p>
+                <p className="text-xs text-gray-500">Limite de {MAX_VEICULOS} veículos por motorista.{transfer ? ' Para os carros da empresa, use a aba Veículos: lá não tem limite.' : ''}</p>
               )}
             </div>
 
