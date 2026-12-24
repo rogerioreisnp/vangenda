@@ -6177,6 +6177,9 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   <Campo label={par ? 'Valor para ele — ida (R$)' : 'Valor para ele (R$)'}>
                     <CampoValor value={form.valor_repasse2} placeholder="Ex: 350,00"
                       onChange={v => setForm(f => ({ ...f, valor_repasse2: v }))} />
+                    <p className="text-xs text-gray-600 mt-1">
+                      Escreva quanto ele vai receber, mesmo que seja só a diária. Em branco, o sistema entende que não há nada a pagar a ele.
+                    </p>
                   </Campo>
                   {par && (
                     <Campo label="Valor para ele — volta (R$)">
