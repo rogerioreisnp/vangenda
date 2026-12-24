@@ -167,6 +167,17 @@ export default function PassoAPassoInstalar({ motorista = false }: { motorista?:
           ))}
         </ol>
 
+        {/* Quando o Android nao consegue montar o app completo, o Chrome oferece
+            um atalho com essa mensagem. Quem toca em "Agora nao" fica sem icone. */}
+        {aba === 'android' && (
+          <div className="rounded-2xl p-4" style={{ background: '#FAEEDA', border: '1px solid #FAC775' }}>
+            <p className="text-base font-bold" style={{ color: '#6B3D06' }}>Apareceu &quot;Toque no widget&quot;?</p>
+            <p className="text-sm mt-1 leading-snug" style={{ color: '#6B3D06' }}>
+              É normal em alguns celulares. Toque em <strong>Adicionar</strong> e o ícone vai para a tela inicial.
+            </p>
+          </div>
+        )}
+
         <a href={inicio} className="block text-center py-3.5 rounded-xl text-base font-semibold"
           style={{ background: '#0F6E56', color: '#fff' }}>
           {motorista ? 'Entrar na área do motorista' : 'Entrar no sistema'}
