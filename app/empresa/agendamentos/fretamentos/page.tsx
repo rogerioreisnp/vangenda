@@ -1,5 +1,7 @@
 'use client'
 import { textoLugares } from '@/lib/lugares'
+import { jaPago, reais, seloPagamento } from '@/lib/pagamento-corrida'
+import PagamentoParcial from '@/components/PagamentoParcial'
 import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
@@ -54,6 +56,8 @@ type MotoristaOpcao = {
   modo_repasse: 'percentual' | 'valor_fixo' | null
   valor_fixo_repasse: number | null
   veiculos: { id: string; veiculo: string | null; placa: string | null; cor: string | null }[]
+  cnh_numero?: string | null
+  cnh_vencimento?: string | null
   status?: string
   favorito?: boolean
 }
@@ -384,13 +388,16 @@ const STATUS_COR: Record<string, { bg: string; text: string; label: string }> = 
 // Selo de pagamento na lista — o campo status_pagamento já existia e já
 // controlava o financeiro, mas não aparecia visível no card, só dentro da
 // ficha. Pedido do cliente 2026-09-04: mostrar isso de cara na lista.
-const STATUS_PAGAMENTO_BADGE: Record<string, string> = {
-  a_receber: '💰 Aguardando pagamento',
-  parcial: '💰 Pagamento parcial',
-}
-function badgePagamento(statusPagamento: string | null | undefined, status: string): string | null {
-  if (status === 'cancelada' || status === 'recusada') return null
-  return statusPagamento ? STATUS_PAGAMENTO_BADGE[statusPagamento] ?? null : null
+// Vermelho enquanto falta pagar (com o valor), verde quando quitou (2026-12-24).
+function SeloPagamento({ trechos }: { trechos: Corrida[] }) {
+  const selo = seloPagamento(...trechos)
+  if (!selo) return null
+  return (
+    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+      style={selo.pago ? { background: '#DCFCE7', color: '#166534' } : { background: '#FCEBEB', color: '#A32D2D' }}>
+      {selo.texto}
+    </span>
+  )
 }
 
 // Previsao de recebimento no card da lista (pedido Julimar 2026-11-05: ver de
@@ -991,8 +998,15 @@ export default function AgendamentosPage() {
 
   async function confirmarBaixaPagamento() {
     if (!baixaPagamentoAberta) return
-    setBaixaPagamentoSalvando(true)
     const valor = parseFloat(baixaPagamentoValor.replace(',', '.'))
+    // Digitou menos que o total: "recebido" encerraria a divida do cliente.
+    const totalBaixa = Number(baixaPagamentoAberta.valor) || 0
+    if (valor < totalBaixa - 0.001 && !confirm(
+      `Você colocou ${reais(valor)}, mas o total é ${reais(totalBaixa)}.\n\n` +
+      `Se confirmar, o atendimento fica como PAGO e os ${reais(totalBaixa - valor)} não serão mais cobrados.\n\n` +
+      `Se o cliente ainda vai pagar o restante, cancele e use "Recebi só uma parte".`
+    )) return
+    setBaixaPagamentoSalvando(true)
     const patch = {
       status_pagamento: 'recebido' as const,
       data_pagamento: baixaPagamentoData || null,
@@ -1367,7 +1381,7 @@ export default function AgendamentosPage() {
         .order('created_at'),
       supabase
         .from('motoristas_empresa')
-        .select('id, nome, user_id, telefone, veiculo, placa, cor, status, favorito, percentual_repasse, modo_repasse, valor_fixo_repasse, veiculos_motorista(id, veiculo, placa, cor, ordem)')
+        .select('id, nome, user_id, telefone, veiculo, placa, cor, status, favorito, percentual_repasse, modo_repasse, valor_fixo_repasse, cnh_numero, cnh_vencimento, veiculos_motorista(id, veiculo, placa, cor, ordem)')
         .eq('empresa_id', gestor.empresa_id)
         .order('nome'),
       supabase
@@ -2656,7 +2670,7 @@ export default function AgendamentosPage() {
     ) : <>{demais.map(renderOpt)}</>
   }
 
-  function motoristaInfo(c: Corrida, motoristaId: string) {
+  function motoristaInfo(c: Corrida, motoristaId: string): Partial<MotoristaOpcao> & Pick<MotoristaOpcao, 'id' | 'nome' | 'veiculo' | 'placa' | 'cor' | 'telefone' | 'user_id'> | null {
     const m = motoristasOpcoes.find(x => x.id === motoristaId) ?? motoristasInativos.find(x => x.id === motoristaId)
     if (m) return m
     const j = (c as any).motoristas_empresa
@@ -3484,12 +3498,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                               ↔ Ida e volta
                             </span>
                           )}
-                          {badgePagamento(c.status_pagamento, c.status) && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
-                              style={{ background: '#FEF3C7', color: '#92400E' }}>
-                              {badgePagamento(c.status_pagamento, c.status)}
-                            </span>
-                          )}
+                          <SeloPagamento trechos={[c]} />
                           <SeloPrevisao previsao={badgePrevisaoRecebimento(c)} />
                           {badgeRepasse(c) && (
                             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
@@ -3599,10 +3608,6 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               const nomeMotorista = ida.motoristas_empresa?.nome ?? volta.motoristas_empresa?.nome ?? null
               const idsCancelar = [ida, volta].filter(c => c.status === 'confirmada').map(c => c.id)
               const tmPar = tipoMeta(ida.tipo_servico)
-              // Pendente se QUALQUER ponta ativa ainda nao foi recebida. Antes
-              // so a ida era olhada: com a ida paga o selo sumia, mas a volta
-              // continuava "a receber" no financeiro (Julimar 2026-10-29).
-              const badgePagPar = badgePagamento(ida.status_pagamento, ida.status) || badgePagamento(volta.status_pagamento, volta.status)
 
               return (
                 <div key={`${ida.id}-${volta.id}`} className="bg-white rounded-2xl p-4 border border-gray-100" onClick={() => podeAbrirFichaTransfer(ida) ? abrirFicha(ida) : undefined} style={{ cursor: podeAbrirFichaTransfer(ida) ? 'pointer' : undefined }}>
@@ -3620,12 +3625,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                           style={{ background: '#E1F5EE', color: '#0F6E56' }}>
                           ↔ Ida e volta
                         </span>
-                        {badgePagPar && (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
-                            style={{ background: '#FEF3C7', color: '#92400E' }}>
-                            {badgePagPar}
-                          </span>
-                        )}
+                        <SeloPagamento trechos={[ida, volta]} />
                         <SeloPrevisao previsao={badgePrevisaoRecebimento(ida) ?? badgePrevisaoRecebimento(volta)} />
                         {/* Par ida-volta: mostra pendente se QUALQUER das duas
                             ainda esta a pagar. O gestor normalmente da baixa
@@ -3861,8 +3861,12 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
             nome: m.nome,
             telefone: m.telefone,
             veiculo: x.veiculo_atribuido || [m.veiculo, m.cor, m.placa].filter(Boolean).join(' · ') || null,
+            cnh: m.cnh_numero ? { numero: m.cnh_numero, vencimento: m.cnh_vencimento ?? null } : null,
           }
         }
+        const trechosDoc = [c, voltaDaFicha && voltaDaFicha.id !== c.id ? voltaDaFicha : null].filter((x): x is Corrida => !!x)
+        const pagoTrechos = trechosDoc.some(x => x.status_pagamento) ? trechosDoc.reduce((t, x) => t + jaPago(x), 0) : 0
+        const pagoReembolsos = (voucherAberto.reembolsos || []).reduce((t: number, r: any) => t + (r.reembolsado_em ? Number(r.valor) || 0 : 0), 0)
         // Numero exibido: usa numero_reserva se existe (formato "AMES2025-1234")
         const num = c.numero_reserva ? String(c.numero_reserva) : c.id.slice(-5).toUpperCase()
         const { nome: nomeDoc, solicitante: solicitanteDoc } = nomeParaDocumento(cli, c.cliente_nome)
@@ -3900,6 +3904,10 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 valor: Number(voltaDaFicha.valor) || 0,
                 motorista: motoristaDoc(voltaDaFicha),
                 excedentes: (voltaDaFicha.excedentes?.aplicado?.itens || []).map(i => ({ descricao: i.descricao, total: i.total })),
+              } : null,
+              pagamento: pagoTrechos > 0 ? {
+                pago: pagoTrechos + pagoReembolsos,
+                restante_ate: trechosDoc.find(x => x.status_pagamento !== 'recebido' && x.data_prevista_pagamento)?.data_prevista_pagamento ?? null,
               } : null,
               reembolsos: (voucherAberto.reembolsos || []).map((r: any) => ({
                 descricao: r.descricao ?? null,
@@ -4541,6 +4549,16 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   style={{ background: '#E1F5EE', color: '#0F6E56', borderColor: '#9FE1CB' }}>
                   ✓ Marcar pagamento como recebido
                 </button>
+              )}
+              {corridaFicha.status !== 'cancelada' && corridaFicha.status !== 'recusada' && (
+                <PagamentoParcial key={corridaFicha.id} ida={corridaFicha}
+                  volta={voltaDaFicha && voltaDaFicha.id !== corridaFicha.id ? voltaDaFicha : null}
+                  onPatch={(id, patch) => {
+                    const aplicar = <T extends Corrida>(x: T): T => x.id === id ? { ...x, ...patch } : x
+                    setCorridas(prev => prev.map(aplicar))
+                    setCorridaFicha(prev => prev && aplicar(prev))
+                    setVoltaDaFicha(prev => prev && aplicar(prev))
+                  }} />
               )}
               {corridaFicha.status_pagamento === 'recebido' && (
                 <div className="w-full mt-2 py-2 px-3 rounded-xl text-xs border flex items-center justify-between gap-2"

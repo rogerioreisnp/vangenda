@@ -473,10 +473,11 @@ export const DUVIDAS: Duvida[] = [
   {
     id: 'voucher', tema: 'documentos', so: 'transfer',
     pergunta: 'Como envio o voucher ao cliente?',
-    busca: 'comprovante reserva pdf nota de servico',
+    busca: 'comprovante reserva pdf nota de servico cnh habilitacao motorista placa',
     passos: [
       'Em "Corridas", toque em "Ver ficha" no atendimento.',
       'Toque em "Gerar voucher PDF".',
+      'Se o cliente pedir a habilitação do motorista, marque "Incluir a CNH do motorista".',
       'Compartilhe o arquivo com o cliente.',
     ],
     dica: 'A "nota de serviço" é parecida com o voucher, para o cliente que pede esse documento.',
@@ -530,6 +531,20 @@ export const DUVIDAS: Duvida[] = [
       'Toque em "Marcar pagamento como recebido".',
       'Confira a data, o valor e a forma de pagamento, e confirme.',
     ],
+    link: { href: '/empresa/agendamentos/fretamentos?todos=1', texto: 'Ver as corridas' },
+  },
+  {
+    id: 'pagamento-parcial', tema: 'financeiro', so: 'transfer',
+    pergunta: 'O cliente pagou só uma parte (sinal). O que eu faço?',
+    busca: 'metade 50% cinquenta entrada adiantamento restante falta pagar reserva vermelho verde parcial',
+    passos: [
+      'Em "Corridas", abra a ficha do atendimento.',
+      'Toque em "Recebi só uma parte".',
+      'Escreva quanto ele já pagou, ou toque em "50%".',
+      'Se quiser, coloque a data combinada para o restante, e salve.',
+      'Quando ele pagar o resto, toque em "Marcar pagamento como recebido".',
+    ],
+    dica: 'Na lista, vermelho é quem ainda deve e verde é quem já pagou tudo. O voucher mostra o que foi pago e o que falta.',
     link: { href: '/empresa/agendamentos/fretamentos?todos=1', texto: 'Ver as corridas' },
   },
   {

@@ -35,12 +35,22 @@ function suportaCompartilharArquivo(): boolean {
   } catch { return false }
 }
 
-export default function ModalGerarVoucher({ empresa, cliente, atendimento, emailCliente, onFechar, modo = 'voucher' }: Props) {
+export default function ModalGerarVoucher({ empresa, cliente, atendimento: dados, emailCliente, onFechar, modo = 'voucher' }: Props) {
   const [gerando, setGerando] = useState<null | 'baixar' | 'email'>(null)
   const [erro, setErro] = useState('')
   const [sucesso, setSucesso] = useState('')
   const [podeCompartilhar] = useState(() => suportaCompartilharArquivo())
   const ehNota = modo === 'nota_servico'
+  // CNH e dado pessoal do motorista: so vai se o gestor marcar, a cada voucher.
+  const [incluirCnh, setIncluirCnh] = useState(false)
+  const motoristas = ehNota ? [] : [dados.motorista, dados.volta?.motorista].filter(m => m?.nome)
+  const temCnh = motoristas.some(m => m?.cnh)
+  const semCnh = <T extends VoucherAtendimento['motorista']>(m: T) => m && { ...m, cnh: null }
+  const atendimento: VoucherAtendimento = incluirCnh ? dados : {
+    ...dados,
+    motorista: semCnh(dados.motorista),
+    volta: dados.volta && { ...dados.volta, motorista: semCnh(dados.volta.motorista) },
+  }
   const docLabel = ehNota ? 'Nota de serviço' : 'Voucher'
   const arquivoPrefixo = ehNota ? 'nota-servico' : 'voucher'
 
@@ -129,6 +139,19 @@ export default function ModalGerarVoucher({ empresa, cliente, atendimento, email
           </p>
           <p className="text-sm font-semibold text-gray-800 mt-0.5">Cliente: {cliente.nome}</p>
         </div>
+
+        {motoristas.length > 0 && (temCnh ? (
+          <label className="rounded-xl p-3 border flex items-start gap-3 cursor-pointer" style={{ borderColor: '#E5E7EB' }}>
+            <input type="checkbox" checked={incluirCnh} onChange={e => setIncluirCnh(e.target.checked)}
+              className="mt-0.5 w-5 h-5 flex-shrink-0" style={{ accentColor: '#0F6E56' }} />
+            <span>
+              <span className="block text-sm font-semibold text-gray-800">Incluir a CNH do motorista</span>
+              <span className="block text-xs text-gray-600 mt-0.5">É um dado pessoal dele. Marque só quando o cliente pedir.</span>
+            </span>
+          </label>
+        ) : (
+          <p className="text-xs text-gray-600">Para incluir a CNH no voucher, preencha o número no cadastro do motorista.</p>
+        ))}
 
         <button onClick={baixarPDF} disabled={gerando !== null}
           className="w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"

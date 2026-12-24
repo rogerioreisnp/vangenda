@@ -60,7 +60,7 @@ export type VoucherCliente = {
 }
 
 // `veiculo` ja vem pronto: "Van · Branca · ABC1D23 · 15 lugares".
-export type VoucherMotorista = { nome: string; telefone?: string | null; veiculo?: string | null }
+export type VoucherMotorista = { nome: string; telefone?: string | null; veiculo?: string | null; cnh?: { numero: string; vencimento: string | null } | null }
 
 export type VoucherAtendimento = {
   numero: string | null            // formato exibido, ex: "123-2026"
@@ -82,6 +82,8 @@ export type VoucherAtendimento = {
   // acoplar o PDF ao tipo canonico.
   paradas?: unknown
   valor: number
+  // Quanto o cliente ja pagou (ida + volta + reembolsos). So quando pagou algo.
+  pagamento?: { pago: number; restante_ate: string | null } | null
   // Excedentes ja lancados (hora parada, hora extra, km excedente). O `valor`
   // JA os inclui; o voucher mostra o servico pela base contratada e lista os
   // excedentes a parte, com o mesmo total (Julimar 2026-11-19).
@@ -114,6 +116,8 @@ const fmtHora = (iso: string) => iso ? iso.slice(11, 16) : ''
 
 const AZUL = '#0F6E56'
 const CINZA_BG = '#F5F6F8'
+const VERDE = '#166534'
+const VERMELHO = '#B91C1C'
 const CINZA_BORDA = '#D9DCE3'
 const CINZA_TXT = '#6B7280'
 
@@ -207,6 +211,9 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
   const reembolsos = (atendimento.reembolsos || []).filter(r => Number(r.valor) > 0)
   const totalReembolsos = reembolsos.reduce((s, r) => s + Number(r.valor), 0)
   const valorTotal = atendimento.valor + valorVolta + totalReembolsos
+  // Situacao do pagamento: so no voucher; a nota de servico nao muda.
+  const pagto = ehNota ? null : atendimento.pagamento
+  const falta = pagto ? Math.max(0, Math.round((valorTotal - pagto.pago) * 100) / 100) : 0
   // Excedentes ja estao dentro do valor de cada trecho: a linha do servico
   // mostra a base e a secao "Excedentes" mostra o resto. Total nao muda.
   const excIda = (atendimento.excedentes || []).filter(e => Number(e.total) > 0)
@@ -304,6 +311,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
                   <Text style={s.label}>{trecho ? `${trecho}: ` : ''}{m!.nome}</Text>
                   {m!.telefone && <Text style={s.valor}>Celular: {m!.telefone}</Text>}
                   {m!.veiculo && <Text style={s.valor}>Veículo: {m!.veiculo}</Text>}
+                  {m!.cnh && <Text style={s.valor}>CNH: {m!.cnh.numero}{m!.cnh.vencimento ? ` · válida até ${fmtData(m!.cnh.vencimento)}` : ''}</Text>}
                 </View>
               ))}
             </View>
@@ -435,6 +443,20 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher' }: 
           <Text style={s.totalLabel}>Total</Text>
           <Text style={s.totalValor}>R$ {fmtBRL(valorTotal)}</Text>
         </View>
+        {pagto && (
+          <View style={{ paddingHorizontal: 6, paddingTop: 4 }} wrap={false}>
+            <View style={s.linha}>
+              <Text style={{ ...s.label, color: VERDE }}>{falta > 0 ? 'Já pago' : 'Pagamento quitado'}</Text>
+              <Text style={{ ...s.label, color: VERDE }}>R$ {fmtBRL(pagto.pago)}</Text>
+            </View>
+            {falta > 0 && (
+              <View style={s.linha}>
+                <Text style={{ ...s.label, color: VERMELHO }}>Falta pagar{pagto.restante_ate ? ` até ${fmtData(pagto.restante_ate)}` : ''}</Text>
+                <Text style={{ ...s.label, color: VERMELHO }}>R$ {fmtBRL(falta)}</Text>
+              </View>
+            )}
+          </View>
+        )}
 
         {/* Pagamento */}
         {(empresa.chave_pix || empresa.banco_nome) && (
