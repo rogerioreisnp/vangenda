@@ -3,7 +3,9 @@ import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
+import { agoraNominal } from '@/lib/data-hora'
 import { agendarLembrete } from '@/lib/lembrete-tela'
+import PercentuaisLucro from '@/components/PercentuaisLucro'
 import ListaFrases from './ListaFrases'
 
 type Empresa = {
@@ -228,7 +230,7 @@ export default function ConfiguracoesEmpresaPage() {
         .select('id')
         .eq('empresa_id', empresa.id)
         .not('motorista_id', 'is', null)
-        .gte('data_hora', new Date().toISOString())
+        .gte('data_hora', agoraNominal())
         .not('status', 'in', '("cancelada","concluida")')
         .limit(200)
       if (errBusca) { console.error('[reagendar-lembretes]', errBusca.message); return }
@@ -697,6 +699,8 @@ export default function ConfiguracoesEmpresaPage() {
             </Campo>
           </div>
         </Secao>
+
+        {empresa && empresa.tipo_operacao !== 'rota_fixa' && <PercentuaisLucro empresaId={empresa.id} />}
 
         {empresa?.tipo_operacao !== 'rota_fixa' && (
           <Secao titulo="🚗 Mensagem para o motorista (WhatsApp)">

@@ -9,7 +9,7 @@
  */
 import { Document, Page, View, Text, Image, StyleSheet } from '@react-pdf/renderer'
 import { valorPorExtenso } from '@/lib/valor-por-extenso'
-import { rotuloTipoServico } from '@/lib/tipo-servico'
+import { ehPorTempo, rotuloTipoServico, trajeto } from '@/lib/tipo-servico'
 import type { VoucherEmpresa, VoucherCliente } from './VoucherPDF'
 
 export type ReciboAtendimento = {
@@ -170,11 +170,13 @@ export function ReciboPDF({ empresa, cliente, atendimento, reembolsos = [] }: Re
               </Text>
             )}
             <Text style={{ ...s.valor, marginTop: 2 }}>
-              <Text style={s.label}>Origem: </Text>{atendimento.origem}
+              <Text style={s.label}>{ehPorTempo(atendimento.tipo_servico) ? 'Descrição: ' : 'Origem: '}</Text>{atendimento.origem}
             </Text>
-            <Text style={{ ...s.valor, marginTop: 2 }}>
-              <Text style={s.label}>Destino: </Text>{atendimento.destino}
-            </Text>
+            {!!atendimento.destino && (
+              <Text style={{ ...s.valor, marginTop: 2 }}>
+                <Text style={s.label}>Destino: </Text>{atendimento.destino}
+              </Text>
+            )}
             <Text style={{ ...s.valor, marginTop: 2 }}>Data: {dataServico}</Text>
           </View>
           <View style={s.coluna}>
@@ -189,7 +191,7 @@ export function ReciboPDF({ empresa, cliente, atendimento, reembolsos = [] }: Re
           <>
             <View style={s.faixa}><Text style={s.faixaTitulo}>Composição do valor</Text></View>
             <View style={{ ...s.linha, flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text style={s.valor}>Atendimento ({atendimento.origem} — {atendimento.destino})</Text>
+              <Text style={s.valor}>Atendimento ({trajeto(atendimento.origem, atendimento.destino, ' — ')})</Text>
               <Text style={s.valor}>R$ {fmtBRL(valorCorrida)}</Text>
             </View>
             {reembolsos.map((r, i) => (

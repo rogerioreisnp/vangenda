@@ -5,7 +5,8 @@ import { supabase } from '@/lib/supabase'
 import { repasseDoSegundo } from '@/lib/segundo-motorista'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { dataHoraBrasilia } from '@/lib/data-hora'
+import { agoraNominal, dataHoraBrasilia, diaLocal } from '@/lib/data-hora'
+import { trajeto } from '@/lib/tipo-servico'
 
 type Corrida = {
   id: string
@@ -51,7 +52,7 @@ export default function MotoristaAgenda() {
   // Data específica quando filtro === 'data'. Motorista escolhe pra ver
   // corridas de um dia específico (hoje, amanhã, próxima semana...).
   const [dataSelecionada, setDataSelecionada] = useState<string>(
-    new Date().toISOString().slice(0, 10)
+    diaLocal()
   )
 
   useEffect(() => { carregar() }, [])
@@ -72,7 +73,7 @@ export default function MotoristaAgenda() {
     const comMeuRepasse = <T extends { motorista_id: string | null } & Parameters<typeof repasseDoSegundo>[0]>(l: T[] | null) =>
       (l || []).map(c => c.motorista_id === motEmp.id ? c : { ...c, ...repasseDoSegundo(c) })
     const cols = 'id, origem, destino, data_hora, data_hora_termino, cliente_nome, passageiro1_nome, status, tipo_servico, valor_repasse_motorista, repasse_status, motorista_id, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
-    const agoraISO = new Date().toISOString()
+    const agoraISO = agoraNominal()
 
     // 3 blocos ordenados: em_andamento no topo, futuras asc, passadas desc
     const [{ data: emAnd }, { data: futuras }, { data: passadas }] = await Promise.all([
@@ -100,7 +101,7 @@ export default function MotoristaAgenda() {
   }
 
   const hojeStr = format(new Date(), 'yyyy-MM-dd')
-  const agoraISO = new Date().toISOString()
+  const agoraISO = agoraNominal()
 
   const filtradas = corridas.filter(c => {
     if (filtro === 'todas') return true
@@ -127,7 +128,7 @@ export default function MotoristaAgenda() {
   const proximosDias = Array.from({ length: 10 }, (_, i) => {
     const d = new Date()
     d.setDate(d.getDate() + (i - 3))
-    const iso = d.toISOString().slice(0, 10)
+    const iso = diaLocal(d)
     const qtd = corridas.filter(c => c.data_hora.slice(0, 10) === iso && c.status !== 'cancelada').length
     return { iso, dia: d.getDate(), rotulo: format(d, 'EEE', { locale: ptBR }), qtd, offset: i - 3 }
   })
@@ -278,8 +279,7 @@ function CorridaCard({ c }: { c: Corrida }) {
         </span>
       </div>
       <p className="text-sm font-bold text-gray-800 leading-snug">
-        {c.origem || '—'}
-        {c.destino ? ` → ${c.destino}` : ''}
+        {trajeto(c.origem, c.destino)}
       </p>
       <p className="text-xs text-gray-500">🕐 {dataFmt}</p>
       <p className="text-xs text-gray-500">👤 {passageiro}</p>

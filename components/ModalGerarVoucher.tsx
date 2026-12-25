@@ -5,6 +5,7 @@
  * O PDF e gerado 100% no cliente com @react-pdf/renderer — nao chama servico
  * externo pra criar (so pra enviar email).
  */
+import { trajeto } from '@/lib/tipo-servico'
 import { useState } from 'react'
 import { pdf } from '@react-pdf/renderer'
 import { VoucherPDF, type VoucherEmpresa, type VoucherCliente, type VoucherAtendimento } from './VoucherPDF'
@@ -139,7 +140,7 @@ export default function ModalGerarVoucher({ empresa, cliente, atendimento: dados
         <div className="rounded-xl p-3" style={{ background: '#F5F6F8' }}>
           <p className="text-xs text-gray-500">
             {atendimento.numero ? `Nº ${atendimento.numero} · ` : ''}
-            {atendimento.origem} → {atendimento.destino}
+            {trajeto(atendimento.origem, atendimento.destino)}
           </p>
           <p className="text-sm font-semibold text-gray-800 mt-0.5">Cliente: {cliente.nome}</p>
         </div>

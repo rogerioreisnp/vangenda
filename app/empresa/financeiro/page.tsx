@@ -2,6 +2,8 @@
 import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
 import CampoValor from '@/components/CampoValor'
 import { emAberto, jaPago, reais } from '@/lib/pagamento-corrida'
+import { trajeto } from '@/lib/tipo-servico'
+import { CATEGORIAS_DESPESA } from '@/lib/custos-corrida'
 import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -120,22 +122,7 @@ const FORM_VAZIO: FormDespesa = {
   pago_por: 'empresa',
 }
 
-const CATEGORIAS = [
-  { valor: 'combustivel',       label: 'Combustível',         emoji: '⛽' },
-  { valor: 'manutencao',        label: 'Manutenção',          emoji: '🔧' },
-  { valor: 'pneus',             label: 'Pneus',               emoji: '⭕' },
-  { valor: 'seguro',            label: 'Seguro',              emoji: '🛡️' },
-  { valor: 'ipva_licenciamento',label: 'IPVA/Licenciamento',  emoji: '📄' },
-  { valor: 'lavagem',           label: 'Lavagem',             emoji: '🚿' },
-  { valor: 'pedagio',           label: 'Pedágio',             emoji: '🛂' },
-  { valor: 'estacionamento',    label: 'Estacionamento',      emoji: '🅿️' },
-  { valor: 'alimentacao',       label: 'Alimentação',         emoji: '🍽️' },
-  { valor: 'hospedagem',        label: 'Hospedagem/Hotel',    emoji: '🏨' },
-  { valor: 'financiamento',     label: 'Financiamento/Parcela', emoji: '🚙' },
-  { valor: 'multa',             label: 'Multa',               emoji: '⚠️' },
-  { valor: 'contas',            label: 'Contas',              emoji: '🧾' },
-  { valor: 'outros',            label: 'Outros',              emoji: '📦' },
-] as const
+const CATEGORIAS = CATEGORIAS_DESPESA
 
 type CatValor = typeof CATEGORIAS[number]['valor']
 const catMap = Object.fromEntries(CATEGORIAS.map(c => [c.valor, c])) as Record<string, { valor: string; label: string; emoji: string }>
@@ -543,7 +530,7 @@ export default function FinanceiroPage() {
       <div key={c.id} className="rounded-2xl p-3 border" style={{ background: '#EFF6FF', borderColor: '#BFDBFE' }}>
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-gray-800 truncate">{c.origem} → {c.destino}</p>
+            <p className="text-sm font-semibold text-gray-800 truncate">{trajeto(c.origem, c.destino)}</p>
             <p className="text-xs text-gray-400 mt-0.5">
               <SeloNumero c={c} />{c.data_hora.slice(8, 10)}/{c.data_hora.slice(5, 7)} às {c.data_hora.slice(11, 16)} · {c.cliente_nome}
             </p>
@@ -845,7 +832,7 @@ export default function FinanceiroPage() {
                       <div key={c.id} className="bg-white rounded-2xl p-3 border border-gray-100">
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold text-gray-800 truncate">{c.origem} → {c.destino}</p>
+                            <p className="text-sm font-semibold text-gray-800 truncate">{trajeto(c.origem, c.destino)}</p>
                             <p className="text-xs text-gray-400 mt-0.5">
                               <SeloNumero c={c} />{c.data_hora.slice(8, 10)}/{c.data_hora.slice(5, 7)} · {c.cliente_nome}
                             </p>
@@ -1137,7 +1124,7 @@ export default function FinanceiroPage() {
                               <Link href={`/empresa/agendamentos/fretamentos?ficha=${c.id}`}
                                 className="text-xs underline block"
                                 style={{ color: '#0F6E56' }}>
-                                🔗 Atendimento {num} · {c.cliente_nome} · {c.origem} → {c.destino}
+                                🔗 Atendimento {num} · {c.cliente_nome} · {trajeto(c.origem, c.destino)}
                               </Link>
                             )
                           })()}
@@ -1257,7 +1244,7 @@ export default function FinanceiroPage() {
                               <div className="flex flex-col gap-1.5">
                                 {corridasDoVeiculo.map(c => (
                                   <div key={c.id} className="flex items-center justify-between gap-2 text-xs">
-                                    <span className="text-gray-600 truncate">{c.origem} → {c.destino} · {c.data_hora.slice(8,10)}/{c.data_hora.slice(5,7)}</span>
+                                    <span className="text-gray-600 truncate">{trajeto(c.origem, c.destino)} · {c.data_hora.slice(8,10)}/{c.data_hora.slice(5,7)}</span>
                                     <span className="font-semibold flex-shrink-0" style={{ color: '#0F6E56' }}>{fmt(Number(c.valor))}</span>
                                   </div>
                                 ))}
@@ -1437,7 +1424,7 @@ export default function FinanceiroPage() {
                     const dt = `${c.data_hora.slice(8,10)}/${c.data_hora.slice(5,7)}`
                     return (
                       <option key={c.id} value={c.id}>
-                        {num} · {dt} · {c.origem} → {c.destino}
+                        {num} · {dt} · {trajeto(c.origem, c.destino)}
                       </option>
                     )
                   })}
@@ -1821,7 +1808,7 @@ function FinanceiroRotaFixa({ empresaId }: { empresaId: string }) {
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-gray-800 truncate">{c.cliente_nome || 'Sem nome'}</p>
                         <p className="text-xs text-gray-400 truncate">
-                          {c.data_hora.slice(8, 10)}/{c.data_hora.slice(5, 7)} · {c.origem} → {c.destino}
+                          {c.data_hora.slice(8, 10)}/{c.data_hora.slice(5, 7)} · {trajeto(c.origem, c.destino)}
                         </p>
                       </div>
                       <p className="text-sm font-bold flex-shrink-0" style={{ color: '#0F6E56' }}>
@@ -2662,7 +2649,7 @@ function AbaRepasseMotoristas({
                       <div className="flex-1 min-w-0">
                         <p className="text-xs text-gray-700 truncate">
                           <span className="font-mono text-gray-400">{numero}</span>{' '}
-                          {c.origem} → {c.destino}
+                          {trajeto(c.origem, c.destino)}
                         </p>
                         <p className="text-[11px] text-gray-400">
                           {dataFmt} às {horaFmt}h

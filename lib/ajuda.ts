@@ -565,6 +565,30 @@ export const DUVIDAS: Duvida[] = [
     link: { href: '/empresa/agendamentos/fretamentos?todos=1', texto: 'Ver as corridas' },
   },
   {
+    id: 'custo-na-ficha', tema: 'financeiro', so: 'transfer',
+    pergunta: 'Como vejo o lucro de verdade de cada viagem?',
+    busca: 'custo combustivel pedagio manutencao nota fiscal imposto porcentagem lucro real gasto ficha',
+    passos: [
+      'Em "Corridas", toque em "Ver ficha" no atendimento.',
+      'Em "Custos do atendimento", toque em "+ Adicionar custo".',
+      'Escolha o tipo, escreva o valor e salve. O lucro muda na hora.',
+      'Para descontar nota fiscal e manutenção, toque em "Definir" e escreva a porcentagem.',
+    ],
+    dica: 'O custo vai sozinho para as Despesas do Financeiro. As porcentagens são estimativas e aparecem só na ficha. Para valer em todos os atendimentos, preencha em Configurações.',
+    link: { href: '/empresa/agendamentos/fretamentos?todos=1', texto: 'Ver as corridas' },
+  },
+  {
+    id: 'diaria', tema: 'corridas', so: 'transfer',
+    pergunta: 'Como cadastro uma diária por horas?',
+    busca: 'diaria 12 horas 24 horas disposicao sem destino servico',
+    passos: [
+      'Em "Tipo de serviço", escolha "Diária" ou "Disposição".',
+      'Em "Serviço", escreva o que foi combinado. Exemplo: Diária de 12 horas em Cuiabá.',
+      'Preencha a data e a hora de início. O destino é opcional.',
+      'Em "Endereço de embarque", coloque onde o motorista busca o cliente.',
+    ],
+  },
+  {
     id: 'despesa-transfer', tema: 'financeiro', so: 'transfer',
     pergunta: 'Como lanço uma despesa?',
     busca: 'gasto combustivel gasolina pedagio manutencao custo',
@@ -574,7 +598,7 @@ export const DUVIDAS: Duvida[] = [
       'Escolha a categoria, escreva a descrição, o valor e a data.',
       'Salve no fim da tela.',
     ],
-    dica: 'Se o cliente vai devolver esse gasto, vincule ao atendimento e marque "Reembolsável pelo cliente".',
+    dica: 'O gasto é de uma viagem? É mais fácil lançar direto na ficha dela. Se o cliente vai devolver esse gasto, vincule ao atendimento e marque "Reembolsável pelo cliente".',
     link: { href: '/empresa/financeiro?aba=despesas', texto: 'Ir para Despesas' },
   },
   {

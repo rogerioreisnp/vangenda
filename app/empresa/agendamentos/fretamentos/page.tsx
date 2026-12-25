@@ -4,6 +4,8 @@ import FotosVeiculo from '@/components/FotosVeiculo'
 import { dividirPago, jaPago, pagamentoJunto, reais, seloPagamento, voltaSemPreco } from '@/lib/pagamento-corrida'
 import { repasseTotal, visaoDoSegundo } from '@/lib/segundo-motorista'
 import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
+import CustosCorrida, { type Gasto } from '@/components/CustosCorrida'
+import { buscarPercentuais, estimativa, mostrarPct, percentuaisDe, rotuloGasto, type Percentuais, type PercentuaisDaFicha } from '@/lib/custos-corrida'
 import CampoValor from '@/components/CampoValor'
 import PagamentoParcial from '@/components/PagamentoParcial'
 import MarcaRotagenda from '@/components/MarcaRotagenda'
@@ -18,7 +20,7 @@ import { formatarTelefoneWhatsApp } from '@/lib/telefone'
 import ModalListaPassageirosPDF from '@/components/ModalListaPassageirosPDF'
 import AndamentoAtendimento from '@/components/AndamentoAtendimento'
 import ListaPassageirosFretamento from '@/components/ListaPassageirosFretamento'
-import { dataHoraBrasilia } from '@/lib/data-hora'
+import { agoraNominal, dataHoraBrasilia, diaLocal } from '@/lib/data-hora'
 import { agruparFavoritos } from '@/lib/favoritos'
 import { listarAnexosMotorista } from '@/lib/anexos-motorista'
 import { listarAnexosObservacoes } from '@/lib/anexos-observacoes'
@@ -26,7 +28,7 @@ import {
   type ParadaAtendimento,
   normalizarParadas, limparParadas,
 } from '@/lib/paradas-atendimento'
-import { ehServicoDispose, ehTransferOuViagem, aceitaParadasPlanejadas } from '@/lib/tipo-servico'
+import { ehPorTempo, ehServicoDispose, ehTransferOuViagem, aceitaParadasPlanejadas, trajeto } from '@/lib/tipo-servico'
 import {
   type Excedentes, type CondicoesExcedente,
   temCondicoes, calcularExcedentes, aplicarNoAtendimento, formatarMinutos,
@@ -591,6 +593,20 @@ function badgeRepasse(c: { valor_repasse_motorista: number | null; repasse_statu
   const deve2 = Number(c.valor_repasse_motorista2) > 0 && c.repasse2_status !== 'pago'
   if (!deve && !deve2) return null
   return '🤝 Repasse pendente'
+}
+
+/** Nota fiscal e manutenção estimadas por porcentagem. */
+function LinhasEstimativa({ e, p }: { e: { nota: number; manutencao: number }; p: Percentuais }) {
+  return (
+    <>
+      {([['Nota fiscal', p.nota, e.nota], ['Manutenção', p.manutencao, e.manutencao]] as const).map(([nome, pct, valor]) => valor > 0 && (
+        <div key={nome} className="flex justify-between text-xs mt-0.5">
+          <span style={{ color: '#6B7280' }}>{nome} ({mostrarPct(pct)}%)</span>
+          <span style={{ color: '#A32D2D' }}>− R$ {valor.toFixed(2).replace('.', ',')}</span>
+        </div>
+      ))}
+    </>
+  )
 }
 
 function LinhaRepasse2({ valor }: { valor: number }) {
@@ -1195,8 +1211,12 @@ export default function AgendamentosPage() {
   // estacionamento sem reembolso...). Carregados quando a ficha abre; usados
   // pra listar na ficha e descontar do Lucro real (Julimar 2026-11-28).
   // Reembolsaveis sao outro fluxo (voucher/recibo) e nao entram aqui.
-  type GastoFicha = { id: string; data: string; categoria: string; descricao: string | null; valor: number; corrida_id: string | null }
+  type GastoFicha = Gasto
   const [gastosFicha, setGastosFicha] = useState<GastoFicha[]>([])
+  const [pctFicha, setPctFicha] = useState<PercentuaisDaFicha | null>(null)
+  const fichaPedida = useRef('')
+  // Nota fiscal e manutenção estimadas deste trecho (ver lib/custos-corrida).
+  const estimar = (c: Corrida) => estimativa(c.valor, percentuaisDe(pctFicha, c.id))
   // Reembolsos ao motorista JA PAGOS da ficha — entram como linhas extras
   // no recibo de repasse (Julimar 2026-12-01). Separa dos pendentes (que ja
   // existem em outra variavel pro modal de baixa).
@@ -1416,7 +1436,7 @@ export default function AgendamentosPage() {
     //      precisa ficar em cima.
     //   2. FUTURAS (data_hora >= agora e status != em_andamento) — asc
     //   3. PASSADAS (data_hora < agora e status != em_andamento) — desc
-    const agoraISO = new Date().toISOString()
+    const agoraISO = agoraNominal()
     const colsCorridas = COLS_CORRIDAS
 
     const [{ data: empresa }, { data: rts }, { data: mots }, { data: clientesData }, { data: emAndamento }, { data: futuras }, { data: passadas }] = await Promise.all([
@@ -1583,6 +1603,15 @@ export default function AgendamentosPage() {
     } finally {
       setEnviando(false)
     }
+  }
+
+  // Diária e Disposição: o destino fica recolhido até o gestor pedir.
+  const [destinoAberto, setDestinoAberto] = useState(false)
+  useEffect(() => { if (!modalAberto) setDestinoAberto(false) }, [modalAberto])
+  // Quem escrevia o serviço nos dois campos (era o jeito) não o vê repetido.
+  const destinoDoForm = () => {
+    const destino = form.destino.trim()
+    return ehPorTempo(form.tipo_servico) && destino.toLowerCase() === form.origem.trim().toLowerCase() ? '' : destino
   }
 
   // Viagem de ida e volta: um valor só, da viagem inteira. O link público
@@ -1885,7 +1914,7 @@ export default function AgendamentosPage() {
     if (!form.cliente_nome.trim()) { setErro('Nome do solicitante é obrigatório'); return }
     const ehDispose = ehServicoDispose(form.tipo_servico)
     if (ehDispose) {
-      if (!form.origem.trim()) { setErro('Local de início é obrigatório'); return }
+      if (!form.origem.trim()) { setErro(ehPorTempo(form.tipo_servico) ? 'Escreva o serviço. Exemplo: Diária de 12 horas' : 'Local de início é obrigatório'); return }
       // Se preencheu um dos campos de término, exige o outro
       if ((form.data_termino && !form.horario_termino) || (!form.data_termino && form.horario_termino)) {
         setErro('Preencha data e hora de término, ou deixe os dois em branco'); return
@@ -1958,7 +1987,7 @@ export default function AgendamentosPage() {
       motorista_id: form.motorista_id || null,
       rota_id: form.rota_id && form.rota_id !== 'manual' ? form.rota_id : null,
       origem: form.origem.trim(),
-      destino: form.destino.trim(),
+      destino: destinoDoForm(),
       cliente_nome: form.cliente_nome.trim(),
       cliente_id: form.cliente_id || null,
       cliente_telefone: form.cliente_telefone.trim() || null,
@@ -2474,7 +2503,7 @@ export default function AgendamentosPage() {
       // sao atendimentos em horarios diferentes, cada um merece seu aviso).
       ;(inseridos || []).forEach((reg: any) => { if (reg?.id) agendarLembrete(reg.id) })
 
-      if (form.rota_id === 'manual') {
+      if (form.rota_id === 'manual' && !(ehServicoDispose(form.tipo_servico) && !destinoDoForm())) {
         setRotaManualParaSalvar({ origem: form.origem.trim(), destino: form.destino.trim(), preco })
       }
     }
@@ -2484,8 +2513,9 @@ export default function AgendamentosPage() {
     // desembarque, inclusive invertidos, sem precisar duplicar cadastro).
     const telSalvar = form.cliente_telefone.trim()
     if (telSalvar) {
-      await salvarEnderecoCliente(telSalvar, form.origem)
-      await salvarEnderecoCliente(telSalvar, form.destino)
+      // Em Diária e Disposição a origem é o nome do serviço, não um endereço.
+      if (!ehPorTempo(form.tipo_servico)) await salvarEnderecoCliente(telSalvar, form.origem)
+      if (destinoDoForm()) await salvarEnderecoCliente(telSalvar, form.destino)
       if (form.ida_volta) {
         if (form.origem_volta.trim()) await salvarEnderecoCliente(telSalvar, form.origem_volta)
         if (form.destino_volta.trim()) await salvarEnderecoCliente(telSalvar, form.destino_volta)
@@ -2694,6 +2724,11 @@ export default function AgendamentosPage() {
     // 2026-11-28: vinculou lanche/cafe a uma corrida e o lucro nao mostrava
     // o desconto. Reembolsaveis seguem outro fluxo (voucher/recibo).
     const idsFicha = [idaAtual.id, ...(voltaAtual ? [voltaAtual.id] : [])]
+    // Resposta atrasada de outra ficha não pode cair nesta.
+    fichaPedida.current = idaAtual.id
+    setGastosFicha([])
+    setPctFicha(null)
+    if (empresaId && tipoOperacao !== 'rota_fixa') buscarPercentuais(empresaId, idsFicha).then(p => { if (fichaPedida.current === idaAtual.id) setPctFicha(p) })
     supabase.from('despesas_empresa')
       .select('id, data, categoria, descricao, valor, corrida_id')
       .in('corrida_id', idsFicha)
@@ -2701,7 +2736,7 @@ export default function AgendamentosPage() {
       .eq('tipo', 'despesa')
       .order('data', { ascending: true })
       .then(({ data }) => {
-        setGastosFicha((data || []) as GastoFicha[])
+        if (fichaPedida.current === idaAtual.id) setGastosFicha((data || []) as GastoFicha[])
       })
 
     // Reembolsos ao motorista JA PAGOS da ficha. Alimentam o breakdown do
@@ -2897,9 +2932,10 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
     msg += `\n\n👤 *Passageiros:*\n${passageiros}`
     if (telefones) msg += `\n📞 *Telefones:*\n${telefones}`
 
-    msg += `\n\n📍 *Origem:*\n${c.origem}`
     const enderecoEmbarque = [c.rua, c.numero].filter(Boolean).join(', ')
     const bairroEmbarque = [c.bairro, c.municipio].filter(Boolean).join(' - ')
+    msg += ehPorTempo(c.tipo_servico) ? `\n\n🕒 *Serviço:*\n${c.origem}` : `\n\n📍 *Origem:*\n${c.origem}`
+    if (ehPorTempo(c.tipo_servico) && (enderecoEmbarque || c.complemento || bairroEmbarque || c.referencia)) msg += `\n\n📍 *Embarque:*`
     if (enderecoEmbarque) msg += `\n${enderecoEmbarque}`
     // Complemento (ex: "Residencial Andorinhas") — importante pra condominio
     // dentro de outro condominio (Alexandre 2026-12-15: Alphaville tem varios
@@ -2908,9 +2944,9 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
     if (bairroEmbarque) msg += `\n${bairroEmbarque}`
     if (c.referencia) msg += `\n📌 ${c.referencia}`
 
-    msg += `\n\n📍 *Destino:*\n${c.destino}`
     const enderecoDesembarque = [c.rua_desembarque, c.numero_desembarque].filter(Boolean).join(', ')
     const bairroDesembarque = [c.bairro_desembarque, c.municipio_desembarque].filter(Boolean).join(' - ')
+    if (c.destino || enderecoDesembarque || bairroDesembarque) msg += `\n\n📍 *Destino:*${c.destino ? `\n${c.destino}` : ''}`
     if (enderecoDesembarque) msg += `\n${enderecoDesembarque}`
     if (c.complemento_desembarque) msg += `\n🏠 ${c.complemento_desembarque}`
     if (bairroDesembarque) msg += `\n${bairroDesembarque}`
@@ -3001,7 +3037,13 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
     const dia = diaSemana(c.data_hora)
     const template = mensagemConfirmacaoTransfer
       || 'Olá {nome}, tudo bem!\n\nConfirmamos o seu transfer:\n\n📅 *Data/Hora:* {data} às {hora} ({dia})\n📍 *Origem:* {origem}\n📍 *Destino:* {destino}'
-    let msg = template
+    // Sem destino: tira a linha dele e chama a origem de Serviço.
+    const modelo = template.split('\n')
+      .filter(l => c.destino || !/^[^{]*\{destino\}\s*$/.test(l))
+      .map(l => c.destino ? l : l.replace(/\s*(→|->|para)\s*\{destino\}/g, ''))
+      .map(l => ehPorTempo(c.tipo_servico) ? l.replace(/Origem(?=.*\{origem\})/, 'Serviço') : l)
+      .join('\n')
+    let msg = modelo
       .replaceAll('{nome}', c.cliente_nome)
       .replaceAll('{data}', data)
       .replaceAll('{hora}', hora)
@@ -3053,7 +3095,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
     const dataRef = (c as any).data_hora_termino || c.data_hora
     const dataFmt = `${dataRef.slice(8,10)}/${dataRef.slice(5,7)}/${dataRef.slice(0,4)}`
     let msg = `Olá ${nome}! 🙏\n\n`
-    msg += `Seu atendimento de ${c.origem} para ${c.destino} foi concluído com sucesso em ${dataFmt}.\n\n`
+    msg += `Seu atendimento ${c.destino ? `de ${c.origem} para ${c.destino}` : `(${c.origem})`} foi concluído com sucesso em ${dataFmt}.\n\n`
     // Se e diaria ou city tour com trajetos preenchidos, lista os trajetos —
     // reforca com o cliente tudo o que foi rodado no dia.
     const trajetos = (c as any).trajetos as { origem?: string; destino?: string }[] | null | undefined
@@ -3081,7 +3123,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
     if (!telFmt) { alert(`Motorista ${motorista.nome} não tem telefone cadastrado.`); return }
     const data = `${c.data_hora.slice(8,10)}/${c.data_hora.slice(5,7)}/${c.data_hora.slice(0,4)}`
     let msg = `Olá ${motorista.nome}! 🚐\n\n`
-    msg += `Passando pra agradecer pela parceria no atendimento de ${data} (${c.origem} → ${c.destino}).\n\n`
+    msg += `Passando pra agradecer pela parceria no atendimento de ${data} (${trajeto(c.origem, c.destino)}).\n\n`
     msg += `Serviço concluído com excelência — conto com você nas próximas! 🤝`
     const ass = montarAssinatura()
     if (ass) msg += `\n\n${ass}`
@@ -3402,7 +3444,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               <option value="">Todas as rotas</option>
               {rotasOpcoes.map(r => (
                 <option key={r.id} value={r.id}>
-                  {r.nome || `${r.origem} → ${r.destino}`}
+                  {r.nome || `${trajeto(r.origem, r.destino)}`}
                 </option>
               ))}
             </select>
@@ -3426,7 +3468,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                     setPeriodoPreset(p.id)
                     setVerTodos(false)
                     const hoje = new Date()
-                    const iso = (d: Date) => d.toISOString().slice(0, 10)
+                    const iso = diaLocal
                     if (p.id === 'ultimos7') {
                       const ini = new Date(hoje); ini.setDate(ini.getDate() - 6)
                       setFiltroInicio(iso(ini)); setFiltroFim(iso(hoje))
@@ -3555,7 +3597,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               Deseja salvar essa rota para usar novamente?
             </p>
             <p className="text-xs mb-3" style={{ color: '#0F6E56' }}>
-              {rotaManualParaSalvar.origem} → {rotaManualParaSalvar.destino} · R$ {rotaManualParaSalvar.preco.toFixed(2).replace('.', ',')}
+              {trajeto(rotaManualParaSalvar.origem, rotaManualParaSalvar.destino)} · R$ {rotaManualParaSalvar.preco.toFixed(2).replace('.', ',')}
             </p>
             <div className="flex gap-2">
               <button onClick={salvarRotaManual}
@@ -3693,7 +3735,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                         {temVolta ? (
                           <>
                             <p className="text-sm font-semibold text-gray-800 truncate">
-                              ↗ {c.origem} → {c.destino}
+                              ↗ {trajeto(c.origem, c.destino)}
                             </p>
                             <p className="text-sm font-semibold text-gray-800 truncate">
                               ↙ {c.retorno_origem || c.destino} → {c.retorno_destino || c.origem}
@@ -3706,7 +3748,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                         ) : (
                           <>
                             <p className="text-sm font-semibold text-gray-800 truncate">
-                              {c.origem} → {c.destino}
+                              {trajeto(c.origem, c.destino)}
                             </p>
                             <p className="text-xs text-gray-400 mt-0.5">
                               {dataIda} às {horaIda}
@@ -3822,10 +3864,10 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                         )}
                       </div>
                       <p className="text-sm font-semibold text-gray-800 truncate">
-                        ↗ {ida.origem} → {ida.destino}
+                        ↗ {trajeto(ida.origem, ida.destino)}
                       </p>
                       <p className="text-sm font-semibold text-gray-800 truncate">
-                        ↙ {volta.origem} → {volta.destino}
+                        ↙ {trajeto(volta.origem, volta.destino)}
                       </p>
                       {(() => {
                         const dataIda = `${ida.data_hora.slice(8, 10)}/${ida.data_hora.slice(5, 7)}/${ida.data_hora.slice(0, 4)}`
@@ -4005,7 +4047,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
             tabela="corridas_empresa"
             registroId={ida.id}
             titulo={ida.cliente_nome}
-            subtitulo={`${ida.origem} → ${ida.destino} · ${dataIdaISO.slice(8, 10)}/${dataIdaISO.slice(5, 7)}`}
+            subtitulo={`${trajeto(ida.origem, ida.destino)} · ${dataIdaISO.slice(8, 10)}/${dataIdaISO.slice(5, 7)}`}
             pdf={{
               dia: new Date(dataIdaISO + 'T00:00:00'),
               motorista: ida.motoristas_empresa?.nome ?? volta?.motoristas_empresa?.nome ?? '',
@@ -4069,6 +4111,9 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               numero: num,
               tipo_servico: c.tipo_servico,
               subtitulo_servico: null,
+              embarque: ehPorTempo(c.tipo_servico)
+                ? [[c.rua, c.numero].filter(Boolean).join(', '), c.complemento, [c.bairro, c.municipio].filter(Boolean).join(' - ')].filter(Boolean).join(', ') || null
+                : null,
               origem: c.origem,
               destino: c.destino,
               data_hora: c.data_hora,
@@ -4236,7 +4281,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
 
               <div className="rounded-xl p-3" style={{ background: '#F5F6F8' }}>
                 <p className="text-xs text-gray-500">
-                  {mot?.nome || 'Motorista'} · {c.origem} → {c.destino}
+                  {mot?.nome || 'Motorista'} · {trajeto(c.origem, c.destino)}
                 </p>
                 {totalReembolsos > 0 && baixaRepasseIncluirReembolsos ? (
                   <div className="mt-1 text-sm text-gray-800">
@@ -4338,7 +4383,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
 
               <div className="rounded-xl p-3" style={{ background: '#F5F6F8' }}>
                 <p className="text-xs text-gray-500">
-                  {c.cliente_nome} · {c.origem} → {c.destino}
+                  {c.cliente_nome} · {trajeto(c.origem, c.destino)}
                 </p>
                 {reembDaBaixa.length > 0 && baixaIncluirReembolsosCliente ? (
                   <div className="mt-1 text-sm text-gray-800">
@@ -4546,7 +4591,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                         {corridaFicha.destino ? ` → ${corridaFicha.destino}` : ''}
                       </p>
                     ) : (
-                      <p className="text-base font-bold text-gray-800">{corridaFicha.origem} → {corridaFicha.destino}</p>
+                      <p className="text-base font-bold text-gray-800">{trajeto(corridaFicha.origem, corridaFicha.destino)}</p>
                     )}
                     <p className="text-sm text-gray-600">
                       {ehDispose ? '▶️ Início: ' : '📅 '}
@@ -4675,10 +4720,12 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 // valor que o motorista vai receber inclui o que ele pagou do
                 // bolso (Julimar 2026-11-25). Se ja foi reembolsado, nao entra.
                 const reembMot = somaReembolsoPendente(corridaFicha.id)
-                const gastos = gastosFicha.filter(g => g.corrida_id === corridaFicha.id)
+                const noTotal = voltaSemPreco(voltaDaFicha)
+                const gastos = noTotal ? [] : gastosFicha.filter(g => g.corrida_id === corridaFicha.id)
+                const est = noTotal ? estimativa(0, percentuaisDe(null, '')) : estimar(corridaFicha)
                 const totalGastos = gastos.reduce((s, g) => s + Number(g.valor), 0)
-                if (repasse === 0 && repasse2 === 0 && totalGastos === 0) return null
-                const lucro = Number(corridaFicha.valor) - repasse - repasse2 - reembMot - totalGastos
+                if (repasse === 0 && repasse2 === 0 && totalGastos === 0 && est.total === 0) return null
+                const lucro = Number(corridaFicha.valor) - repasse - repasse2 - reembMot - totalGastos - est.total
                 return (
                   <div className="mt-1.5 rounded-lg p-2" style={{ background: '#F5F6F8' }}>
                     {repasse > 0 && (
@@ -4709,13 +4756,14 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                     {gastos.map(g => (
                       <div key={g.id} className="flex justify-between text-xs mt-0.5" title={g.descricao || ''}>
                         <span style={{ color: '#6B7280' }} className="truncate pr-2">
-                          💸 {g.categoria}{g.descricao ? ` (${g.descricao})` : ''}
+                          {rotuloGasto(g)}
                         </span>
                         <span style={{ color: '#A32D2D' }} className="flex-shrink-0">
                           − R$ {Number(g.valor).toFixed(2).replace('.', ',')}
                         </span>
                       </div>
                     ))}
+                    <LinhasEstimativa e={est} p={percentuaisDe(pctFicha, corridaFicha.id)} />
                     {!voltaSemPreco(voltaDaFicha) && (
                       <div className="flex justify-between text-xs font-semibold mt-1 pt-1" style={{ borderTop: '1px dashed #D9DCE3' }}>
                         <span style={{ color: '#0F6E56' }}>Lucro real</span>
@@ -4867,7 +4915,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                     )}
                   </div>
                 </div>
-                <p className="text-sm font-bold text-gray-800">{voltaDaFicha.origem} → {voltaDaFicha.destino}</p>
+                <p className="text-sm font-bold text-gray-800">{trajeto(voltaDaFicha.origem, voltaDaFicha.destino)}</p>
                 <p className="text-sm text-gray-600 mt-1">
                   📅 {voltaDaFicha.data_hora.slice(8,10)}/{voltaDaFicha.data_hora.slice(5,7)}/{voltaDaFicha.data_hora.slice(0,4)} às {voltaDaFicha.data_hora.slice(11,16)}
                 </p>
@@ -4913,11 +4961,12 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   const repasseV = Number(voltaDaFicha.valor_repasse_motorista) || 0
                   const repasse2V = Number(voltaDaFicha.valor_repasse_motorista2) || 0
                   const reembV = somaReembolsoPendente(voltaDaFicha.id)
-                  const gastosV = gastosFicha.filter(g => g.corrida_id === voltaDaFicha.id)
+                  const gastosV = voltaSemPreco(voltaDaFicha) ? [] : gastosFicha.filter(g => g.corrida_id === voltaDaFicha.id)
+                  const estV = estimar(voltaDaFicha)
                   const totalGastosV = gastosV.reduce((s, g) => s + Number(g.valor), 0)
-                  if (repasseV === 0 && repasse2V === 0 && totalGastosV === 0) return null
+                  if (repasseV === 0 && repasse2V === 0 && totalGastosV === 0 && estV.total === 0) return null
                   const valorV = Number(voltaDaFicha.valor) || 0
-                  const lucroV = valorV - repasseV - repasse2V - reembV - totalGastosV
+                  const lucroV = valorV - repasseV - repasse2V - reembV - totalGastosV - estV.total
                   return (
                     <div className="mt-2 rounded-lg p-2" style={{ background: '#F5F6F8' }}>
                       {repasseV > 0 && (
@@ -4948,13 +4997,14 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                       {gastosV.map(g => (
                         <div key={g.id} className="flex justify-between text-xs mt-0.5" title={g.descricao || ''}>
                           <span style={{ color: '#6B7280' }} className="truncate pr-2">
-                            💸 {g.categoria}{g.descricao ? ` (${g.descricao})` : ''}
+                            {rotuloGasto(g)}
                           </span>
                           <span style={{ color: '#A32D2D' }} className="flex-shrink-0">
                             − R$ {Number(g.valor).toFixed(2).replace('.', ',')}
                           </span>
                         </div>
                       ))}
+                      <LinhasEstimativa e={estV} p={percentuaisDe(pctFicha, voltaDaFicha.id)} />
                       {!voltaSemPreco(voltaDaFicha) && (
                         <div className="flex justify-between text-xs font-semibold mt-1 pt-1" style={{ borderTop: '1px dashed #D9DCE3' }}>
                           <span style={{ color: '#0F6E56' }}>Lucro real (volta)</span>
@@ -5035,18 +5085,36 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 const reemb = somaReembolsoPendente(c.id)
                 const gastos = gastosFicha.filter(g => g.corrida_id === c.id)
                 const totalGastos = gastos.reduce((s, g) => s + Number(g.valor), 0)
-                if (repasse === 0 && totalGastos === 0) return null
-                return (Number(c.valor) || 0) - repasse - reemb - totalGastos
+                return (Number(c.valor) || 0) - repasse - reemb - totalGastos - estimar(c).total
               }
+              // Basta um lado ter custo para mostrar, e o total soma os dois:
+              // antes o trecho sem custo ficava de fora e o lucro saía menor.
+              const temCusto = [corridaFicha, voltaDaFicha].some(c => c.status !== 'cancelada' && c.status !== 'recusada'
+                && (repasseTotal(c) > 0 || estimar(c).total > 0 || gastosFicha.some(g => g.corrida_id === c.id)))
+              if (!temCusto) return null
               const lucroIda = calcLucro(corridaFicha)
               const lucroVolta = calcLucro(voltaDaFicha)
-              if (lucroIda == null && lucroVolta == null) return null
+              const vivos = [corridaFicha, voltaDaFicha].filter(c => c.status !== 'cancelada' && c.status !== 'recusada')
+              const linhasTotal = [
+                ['Valor da viagem', Number(corridaFicha.valor) || 0],
+                ['Motoristas', -vivos.reduce((s, c) => s + repasseTotal(c), 0)],
+                ['Reembolso ao motorista', -vivos.reduce((s, c) => s + somaReembolsoPendente(c.id), 0)],
+                ...gastosFicha.filter(g => vivos.some(c => c.id === g.corrida_id)).map(g => [rotuloGasto(g), -Number(g.valor)] as const),
+                [`Nota fiscal (${mostrarPct(percentuaisDe(pctFicha, corridaFicha.id).nota)}%)`, -estimar(corridaFicha).nota],
+                [`Manutenção (${mostrarPct(percentuaisDe(pctFicha, corridaFicha.id).manutencao)}%)`, -estimar(corridaFicha).manutencao],
+              ] as (readonly [string, number])[]
               const total = (lucroIda ?? 0) + (lucroVolta ?? 0)
               return (
                 <div className="rounded-2xl p-4 border" style={{ background: '#F0FDF4', borderColor: '#BBF7D0' }}>
                   <p className="text-xs font-semibold uppercase tracking-wide mb-1.5" style={{ color: '#166534' }}>
                     💰 Lucro total do atendimento
                   </p>
+                  {voltaSemPreco(voltaDaFicha) && lucroIda != null && linhasTotal.map(([nome, v], i) => v !== 0 && (
+                    <div key={i} className="flex justify-between gap-2 text-sm mt-0.5">
+                      <span className="text-gray-600 truncate">{nome}</span>
+                      <span className="flex-shrink-0" style={{ color: v < 0 ? '#A32D2D' : '#1F2937' }}>{v < 0 ? '− ' : ''}R$ {Math.abs(v).toFixed(2).replace('.', ',')}</span>
+                    </div>
+                  ))}
                   {lucroIda != null && !voltaSemPreco(voltaDaFicha) && (
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-600">Lucro ida</span>
@@ -5066,6 +5134,15 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 </div>
               )
             })()}
+
+            {empresaId && tipoOperacao !== 'rota_fixa' && corridaFicha.status !== 'cancelada' && corridaFicha.status !== 'recusada' && (
+              <CustosCorrida key={corridaFicha.id} empresaId={empresaId}
+                trechos={voltaDaFicha && voltaDaFicha.status !== 'cancelada' && voltaDaFicha.status !== 'recusada' && !voltaSemPreco(voltaDaFicha)
+                  ? [{ id: corridaFicha.id, rotulo: 'Ida', veiculo: corridaFicha.veiculo_atribuido }, { id: voltaDaFicha.id, rotulo: 'Volta', veiculo: voltaDaFicha.veiculo_atribuido }]
+                  : [{ id: corridaFicha.id, rotulo: 'Atendimento', veiculo: corridaFicha.veiculo_atribuido }]}
+                gastos={gastosFicha} percentuais={pctFicha}
+                onGastos={setGastosFicha} onPercentuais={setPctFicha} />
+            )}
 
             {/* Responsável pela solicitação */}
             <div className="bg-white rounded-2xl p-4 border border-gray-100 flex flex-col gap-2">
@@ -5743,7 +5820,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                       {stMeta.label}
                     </span>
                   </div>
-                  <p className="text-sm font-bold text-gray-800">{v.origem} → {v.destino}</p>
+                  <p className="text-sm font-bold text-gray-800">{trajeto(v.origem, v.destino)}</p>
                   <p className="text-sm text-gray-600">
                     📅 {v.data_hora.slice(8,10)}/{v.data_hora.slice(5,7)}/{v.data_hora.slice(0,4)} às {v.data_hora.slice(11,16)}
                   </p>
@@ -6333,10 +6410,10 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   {(() => {
                     const renderOpt = (r: RotaOpcao) => (
                       <option key={r.id} value={r.id}>
-                        {r.origem} → {r.destino} — R$ {Number(r.preco).toFixed(2).replace('.', ',')}
+                        {trajeto(r.origem, r.destino)} — R$ {Number(r.preco).toFixed(2).replace('.', ',')}
                       </option>
                     )
-                    const { favoritos, demais, temFavorito } = agruparFavoritos(rotasOpcoes, r => `${r.origem} → ${r.destino}`)
+                    const { favoritos, demais, temFavorito } = agruparFavoritos(rotasOpcoes, r => `${trajeto(r.origem, r.destino)}`)
                     return temFavorito ? (
                       <>
                         <optgroup label="⭐ Favoritas">{favoritos.map(renderOpt)}</optgroup>
@@ -6354,12 +6431,12 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 {ehServicoDispose(form.tipo_servico) ? '🚗 Serviço' : '🚗 Ida'}
               </p>
 
-              <Campo label={ehServicoDispose(form.tipo_servico) ? 'Local de início *' : 'Origem *'}>
+              <Campo label={ehPorTempo(form.tipo_servico) ? 'Serviço *' : ehServicoDispose(form.tipo_servico) ? 'Local de início *' : 'Origem *'}>
                 <input
                   value={form.origem}
                   onChange={e => setForm(f => ({ ...f, origem: e.target.value }))}
                   readOnly={camposRotaBloqueados}
-                  placeholder={ehServicoDispose(form.tipo_servico) ? 'Ex: Aeroporto, hotel, residência do cliente' : 'Ex: Aeroporto Internacional'}
+                  placeholder={ehPorTempo(form.tipo_servico) ? 'Ex: Diária de 12 horas em Cuiabá' : ehServicoDispose(form.tipo_servico) ? 'Ex: Aeroporto, hotel, residência do cliente' : 'Ex: Aeroporto Internacional'}
                   className="campo-input"
                   style={{
                     background: camposRotaBloqueados ? '#f9fafb' : '#fff',
@@ -6368,6 +6445,15 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 />
               </Campo>
 
+              {ehPorTempo(form.tipo_servico) && (
+                <p className="text-xs text-gray-600">O lugar de buscar o cliente vai em &quot;Endereço de embarque&quot;, mais abaixo. É o que o motorista abre no mapa.</p>
+              )}
+              {ehPorTempo(form.tipo_servico) && !form.destino && !destinoAberto ? (
+                <button type="button" onClick={() => setDestinoAberto(true)}
+                  className="self-start text-sm font-semibold py-1" style={{ color: '#0C447C' }}>
+                  + Adicionar destino (opcional)
+                </button>
+              ) : (
               <Campo label={ehServicoDispose(form.tipo_servico) ? 'Destino principal (opcional)' : 'Destino *'}>
                 <input
                   value={form.destino}
@@ -6381,6 +6467,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   }}
                 />
               </Campo>
+              )}
 
               {/* Paradas intermediarias — Alexandre 2026-12-08: atende
                   laboratorios e precisa planejar rota com N paradas entre
@@ -7608,7 +7695,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 <option value="">Selecione uma rota...</option>
                 {rotasOpcoes.map(r => (
                   <option key={r.id} value={r.id}>
-                    {r.nome || `${r.origem} → ${r.destino}`}
+                    {r.nome || `${trajeto(r.origem, r.destino)}`}
                   </option>
                 ))}
               </select>

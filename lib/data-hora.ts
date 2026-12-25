@@ -17,3 +17,19 @@ export function dataHoraBrasilia(valor: string): Date {
   const semOffset = valor.trim().slice(0, 19).replace(' ', 'T')
   return new Date(`${semOffset}-03:00`)
 }
+
+const dois = (n: number) => String(n).padStart(2, '0')
+
+/** Dia no relógio de quem está usando. toISOString() vira o dia às 21h. */
+export function diaLocal(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}`
+}
+
+/**
+ * "Agora" para comparar com data_hora, que guarda o horário do relógio sem
+ * fuso. Com toISOString() a conta ficava 3 a 4 horas adiantada e a corrida
+ * sumia de "Próximas" antes de começar.
+ */
+export function agoraNominal(d: Date = new Date()): string {
+  return `${diaLocal(d)}T${dois(d.getHours())}:${dois(d.getMinutes())}:${dois(d.getSeconds())}`
+}

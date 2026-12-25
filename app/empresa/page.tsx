@@ -5,6 +5,8 @@ import Link from 'next/link'
 import { format, startOfMonth, endOfMonth, subDays, addDays } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { supabase } from '@/lib/supabase'
+import { agoraNominal } from '@/lib/data-hora'
+import { trajeto } from '@/lib/tipo-servico'
 import { repasseTotal } from '@/lib/segundo-motorista'
 import { buscarReceitasRotaFixa, receitasPorData } from '@/lib/receitas-rota-fixa'
 import { formatarTelefoneWhatsApp } from '@/lib/telefone'
@@ -187,7 +189,7 @@ export default function EmpresaPage() {
     setTipoOperacao(empresa?.tipo_operacao || 'transfer')
 
     const agoraDate = new Date()
-    const agoraISOStr = agoraDate.toISOString()
+    const agoraISOStr = agoraNominal(agoraDate)
 
     // MODELO 100% MANUAL (decisão de negócio 2026-07-16). Corrida NÃO muda
     // status sozinha ao passar do horário — quem move é sempre humano
@@ -482,12 +484,12 @@ export default function EmpresaPage() {
                           )}
                           {temVolta ? (
                             <>
-                              <p className="text-sm font-semibold text-gray-800 truncate">↗ {c.origem} → {c.destino}</p>
+                              <p className="text-sm font-semibold text-gray-800 truncate">↗ {trajeto(c.origem, c.destino)}</p>
                               <p className="text-sm font-semibold text-gray-800 truncate">↙ {c.retorno_origem || c.destino} → {c.retorno_destino || c.origem}</p>
                             </>
                           ) : (
                             <p className="text-sm font-semibold text-gray-800 truncate">
-                              {c.origem} → {c.destino}
+                              {trajeto(c.origem, c.destino)}
                             </p>
                           )}
                           <p className="text-xs text-gray-400 mt-0.5">
@@ -528,7 +530,7 @@ export default function EmpresaPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-semibold text-gray-800 truncate">
-                            {ida.origem} → {ida.destino}
+                            {trajeto(ida.origem, ida.destino)}
                           </p>
                           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full flex-shrink-0"
                             style={{ background: '#E1F5EE', color: '#0F6E56' }}>

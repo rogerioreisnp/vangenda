@@ -6,6 +6,7 @@
  * Diferenca vs Recibo individual: aqui e MULTIPLOS atendimentos agrupados.
  * Tabela de servicos com linha por atendimento + total geral.
  */
+import { trajeto } from '@/lib/tipo-servico'
 import { Document, Page, View, Text, Image, StyleSheet } from '@react-pdf/renderer'
 import { valorPorExtenso } from '@/lib/valor-por-extenso'
 import type { VoucherEmpresa, VoucherCliente } from './VoucherPDF'
@@ -227,7 +228,7 @@ export function ReciboConsolidadoPDF({ empresa, cliente, periodo, linhas, reembo
                     <View style={{ ...s.trow, ...(i % 2 === 1 ? s.trowAlt : {}) }}>
                       <Text style={{ ...s.td, ...s.colNumero }}>{l.numero || '—'}</Text>
                       <Text style={{ ...s.td, ...s.colData }}>{fmtData(l.data_hora)}</Text>
-                      <Text style={{ ...s.td, ...s.colTrecho }}>{l.origem} — {l.destino}</Text>
+                      <Text style={{ ...s.td, ...s.colTrecho }}>{trajeto(l.origem, l.destino, ' — ')}</Text>
                       <Text style={{ ...s.td, ...s.colPassag }}>{l.passageiro || '—'}</Text>
                       {temMotorista && <Text style={{ ...s.td, ...s.colMot }}>{l.motorista || '—'}</Text>}
                       <Text style={{ ...s.td, ...s.colValor }}>R$ {fmtBRL(l.valor)}</Text>

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { trajeto } from '@/lib/tipo-servico'
 import { dataHoraBrasilia } from './data-hora'
 
 const ONESIGNAL_URL = 'https://onesignal.com/api/v1/notifications'
@@ -102,8 +103,8 @@ export async function agendarLembreteCorrida(supabase: SupabaseClient, corridaId
       ]),
       headings: { pt: `⏰ ${primeiroNome}, atendimento em ${horasLabel}`, en: 'Upcoming ride' },
       contents: {
-        pt: `${hora} · ${c.origem} → ${c.destino} ${num}`.trim(),
-        en: `${hora} · ${c.origem} → ${c.destino}`,
+        pt: `${hora} · ${trajeto(c.origem, c.destino)} ${num}`.trim(),
+        en: `${hora} · ${trajeto(c.origem, c.destino)}`,
       },
       url: `${appUrl}/motorista/corrida/${c.id}`,
       send_after: quandoAvisar.toISOString(),

@@ -8,6 +8,7 @@
  * Diferenca pro ReciboRepasseMotoristaPDF (recibo individual de 1
  * atendimento): aqui sao VARIOS atendimentos agrupados.
  */
+import { trajeto } from '@/lib/tipo-servico'
 import { Document, Page, View, Text, Image, StyleSheet } from '@react-pdf/renderer'
 import type { VoucherEmpresa } from './VoucherPDF'
 
@@ -193,7 +194,7 @@ export function RelatorioRepasseMotoristaPDF({ empresa, motorista, periodo, linh
             <View key={i} style={{ ...s.trow, ...(i % 2 === 1 ? s.trowAlt : {}) }} wrap={false}>
               <Text style={{ ...s.td, ...s.colNumero }}>{l.numero || '—'}</Text>
               <Text style={{ ...s.td, ...s.colData }}>{fmtData(l.data_hora)}</Text>
-              <Text style={{ ...s.td, ...s.colTrecho }}>{l.origem} — {l.destino}</Text>
+              <Text style={{ ...s.td, ...s.colTrecho }}>{trajeto(l.origem, l.destino, ' — ')}</Text>
               <Text style={{ ...s.td, ...s.colStatus, color: pago ? AZUL : AZUL_ESCURO }}>{statusTxt}</Text>
               <Text style={{ ...s.td, ...s.colValor }}>R$ {fmtBRL(l.valor_repasse)}</Text>
             </View>

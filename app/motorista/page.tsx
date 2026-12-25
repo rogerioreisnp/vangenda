@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { repasseDoSegundo } from '@/lib/segundo-motorista'
+import { agoraNominal } from '@/lib/data-hora'
+import { trajeto } from '@/lib/tipo-servico'
 import FotoPerfil from '@/components/FotoPerfil'
 import { format, addDays, subDays } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -101,7 +103,7 @@ export default function MotoristaHome() {
         .order('data_hora', { ascending: true }),
       supabase.from('corridas_empresa').select(cols)
         .or(meus)
-        .gte('data_hora', agora.toISOString())
+        .gte('data_hora', agoraNominal(agora))
         .in('status', ['confirmada', 'pendente'])
         .order('data_hora', { ascending: true })
         .limit(1)
@@ -185,7 +187,7 @@ export default function MotoristaHome() {
             style={{ background: '#E1F5EE', borderColor: '#0F6E56' }}>
             <p className="text-xs font-semibold" style={{ color: '#0F6E56' }}>🟢 EM ANDAMENTO</p>
             <p className="text-base font-bold text-gray-800 mt-1">
-              {emAndamento.origem} → {emAndamento.destino || '...'}
+              {trajeto(emAndamento.origem, emAndamento.destino)}
             </p>
             <p className="text-sm text-gray-600 mt-1">
               👤 {passageiro(emAndamento)}
@@ -215,7 +217,7 @@ export default function MotoristaHome() {
             style={{ boxShadow: '0 1px 6px rgba(0,0,0,0.06)' }}>
             <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: '#0F6E56' }}>Próximo atendimento</p>
             <p className="text-base font-bold text-gray-800 mt-1">
-              {proxima.origem} → {proxima.destino || '...'}
+              {trajeto(proxima.origem, proxima.destino)}
             </p>
             <p className="text-sm text-gray-600 mt-1">
               🕐 {formatarDataHora(proxima.data_hora)}
@@ -298,7 +300,7 @@ function ListaResumo({ titulo, items }: { titulo: string; items: CorridaRes[] })
           style={{ background: '#f9fafb' }}>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-gray-800 truncate">
-              {formatarHora(c.data_hora)} · {c.origem || '—'} → {c.destino || '—'}
+              {formatarHora(c.data_hora)} · {trajeto(c.origem, c.destino)}
             </p>
             <p className="text-xs text-gray-500 truncate">👤 {passageiro(c)}</p>
           </div>

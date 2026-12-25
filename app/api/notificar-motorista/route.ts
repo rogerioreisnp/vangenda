@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
+import { trajeto } from '@/lib/tipo-servico'
 import { quemChamou } from '@/lib/quem-chamou'
 
 // Notifica o motorista funcionário quando o gestor atribui uma corrida
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest) {
     : tipo_servico === 'turismo' ? 'Turismo'
     : tipo_servico === 'viagem' ? 'Viagem'
     : 'Corrida'
-  const body = `${rotula} atribuída: ${origem || '...'} → ${destino || '...'}${dataFmt ? ` · ${dataFmt}` : ''}`
+  const body = `${rotula} atribuída: ${trajeto(origem, destino)}${dataFmt ? ` · ${dataFmt}` : ''}`
   const url = corrida_id
     ? `${process.env.NEXT_PUBLIC_APP_URL || 'https://vangenda.vercel.app'}/motorista/corrida/${corrida_id}`
     : `${process.env.NEXT_PUBLIC_APP_URL || 'https://vangenda.vercel.app'}/motorista`

@@ -9,6 +9,7 @@
  * necessariamente cadastrado, entao a acao secundaria e WhatsApp: abre
  * conversa com o motorista e ele pode receber o PDF baixado.
  */
+import { trajeto } from '@/lib/tipo-servico'
 import { useState } from 'react'
 import { pdf } from '@react-pdf/renderer'
 import { ReciboRepasseMotoristaPDF, type ReciboRepasseProps } from './ReciboRepasseMotoristaPDF'
@@ -73,7 +74,7 @@ export default function ModalGerarReciboRepasse({ onFechar, ...props }: Props) {
         <div className="rounded-xl p-3" style={{ background: '#F5F6F8' }}>
           <p className="text-xs text-gray-500">
             {props.atendimento.numero ? `Nº ${props.atendimento.numero} · ` : ''}
-            {props.atendimento.origem} → {props.atendimento.destino}
+            {trajeto(props.atendimento.origem, props.atendimento.destino)}
           </p>
           <p className="text-sm font-semibold text-gray-800 mt-0.5">Motorista: {props.motorista.nome}</p>
           <p className="text-lg font-bold mt-1" style={{ color: '#0F6E56' }}>

@@ -16,6 +16,18 @@ export function ehServicoDispose(tipo: string | null | undefined): boolean {
   return !!tipo && (TIPOS_DISPOSE as readonly string[]).includes(tipo)
 }
 
+// Diária e Disposição são vendidas por TEMPO: não se sabe por onde o cliente vai
+// andar. Têm um campo só, "Serviço" (gravado em `origem`), e destino opcional
+// (Júnior, 2026-12-25).
+export function ehPorTempo(tipo: string | null | undefined): boolean {
+  return tipo === 'diaria' || tipo === 'disposicao'
+}
+
+/** "Origem → Destino", sem seta sobrando quando o destino está vazio. */
+export function trajeto(origem?: string | null, destino?: string | null, separador = ' → '): string {
+  return [origem, destino].map(t => (t || '').trim()).filter(Boolean).join(separador) || '—'
+}
+
 // Viagem (Júnior, 2026-12-24) é o Transfer com outro nome: origem, destino,
 // ida e volta, paradas, KM e hora parada. Usar isto no lugar de === 'transfer'.
 export function ehTransferOuViagem(tipo: string | null | undefined): boolean {

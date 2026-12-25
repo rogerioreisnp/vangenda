@@ -1,3 +1,4 @@
+import { ehPorTempo } from '@/lib/tipo-servico'
 /**
  * Voucher em PDF do transfer empresarial — layout inspirado no modelo
  * Carrion (referencia enviada pelo Julimar). Comprovante de reserva formal
@@ -65,6 +66,7 @@ export type VoucherMotorista = { nome: string; telefone?: string | null; veiculo
 export type VoucherAtendimento = {
   numero: string | null            // formato exibido, ex: "123-2026"
   tipo_servico?: string | null     // transfer | diaria | city_tour
+  embarque?: string | null         // Diária/Disposição: onde buscar o cliente
   subtitulo_servico?: string | null // ex: "1/2 diária 5 horas" (livre)
   origem: string
   destino: string
@@ -281,13 +283,21 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher', pa
         </View>
         <View style={s.bloco2col}>
           <View style={s.coluna}>
-            <Text style={s.label}>Origem</Text>
+            <Text style={s.label}>{ehPorTempo(atendimento.tipo_servico) ? 'Serviço' : 'Origem'}</Text>
             <Text style={s.valor}>{atendimento.origem}</Text>
           </View>
-          <View style={s.coluna}>
-            <Text style={s.label}>Destino</Text>
-            <Text style={s.valor}>{atendimento.destino}</Text>
-          </View>
+          {!!atendimento.destino && (
+            <View style={s.coluna}>
+              <Text style={s.label}>Destino</Text>
+              <Text style={s.valor}>{atendimento.destino}</Text>
+            </View>
+          )}
+          {!!atendimento.embarque && (
+            <View style={s.coluna}>
+              <Text style={s.label}>Local de embarque</Text>
+              <Text style={s.valor}>{atendimento.embarque}</Text>
+            </View>
+          )}
         </View>
 
         {/* Paradas intermediarias — origem → paradas → destino. Alexandre

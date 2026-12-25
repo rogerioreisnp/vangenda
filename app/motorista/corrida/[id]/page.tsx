@@ -18,7 +18,7 @@ import {
   normalizarParadas, enderecoDaParada, tituloParada,
   minutosDeEspera, somaMinutosParadasEncerradas,
 } from '@/lib/paradas-atendimento'
-import { aceitaParadasPlanejadas, ehServicoDispose } from '@/lib/tipo-servico'
+import { aceitaParadasPlanejadas, ehPorTempo, ehServicoDispose } from '@/lib/tipo-servico'
 
 type PassageiroExtra = {
   nome: string; telefone: string; numero_voo?: string | null
@@ -568,7 +568,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
         <BlocoEndereco titulo="📍 Endereço de embarque"
           rua={c.rua} numero={c.numero} bairro={c.bairro}
           municipio={c.municipio} cep={c.cep} referencia={c.referencia} complemento={c.complemento}
-          fallback={c.origem} />
+          fallback={c.origem} semMapa={ehPorTempo(c.tipo_servico) && /di[áa]ria|disposi|\d+ ?h/i.test(c.origem || '')} />
 
         {/* Paradas intermediarias — planejadas pelo gestor OU adicionadas
             pelo motorista. Cronometro por parada: motorista aperta "Iniciar"
@@ -1232,11 +1232,12 @@ function BlocoParadasMotorista({ c, onPatch }: {
   )
 }
 
-function BlocoEndereco({ titulo, rua, numero, bairro, municipio, cep, referencia, complemento, fallback }: {
+function BlocoEndereco({ titulo, rua, numero, bairro, municipio, cep, referencia, complemento, fallback, semMapa = false }: {
   titulo: string
   rua: string | null; numero: string | null; bairro: string | null
   municipio: string | null; cep: string | null; referencia: string | null; complemento?: string | null
   fallback: string | null
+  semMapa?: boolean // o texto é o nome do serviço ("Diária de 12 horas"), não um lugar
 }) {
   const linhas: string[] = []
   const ruaNum = [rua, numero].filter(Boolean).join(', ')
@@ -1247,13 +1248,13 @@ function BlocoEndereco({ titulo, rua, numero, bairro, municipio, cep, referencia
   if (cep) linhas.push(`CEP: ${cep}`)
   if (referencia) linhas.push(`Ref: ${referencia}`)
 
-  const enderecoStr = linhas.length > 0 ? linhas.join('\n') : (fallback || 'Não informado')
+  const enderecoStr = linhas.length > 0 ? linhas.join('\n') : (!semMapa && fallback || 'Não informado')
   // Complemento (ex: "Bloco B, apto 302") ajuda o motorista a achar a
   // entrada certa, mas não faz sentido mandar pro Google Maps — poluiria
   // a busca do endereço. Mesmo tratamento de CEP/Ref, exclui pelo valor.
   const enderecoParaMaps = linhas.length > 0
     ? linhas.filter(l => !l.startsWith('CEP:') && !l.startsWith('Ref:') && l !== complemento).join(', ')
-    : fallback
+    : semMapa ? null : fallback
 
   return (
     <div className="bg-white rounded-2xl p-4 border border-gray-100">

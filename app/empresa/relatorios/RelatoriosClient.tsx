@@ -10,6 +10,7 @@
  * 4. Baixa PDF ou Excel — dois formatos porque contador quer Excel e
  *    dono/gestor do cliente PJ prefere PDF pra visao rapida.
  */
+import { trajeto } from '@/lib/tipo-servico'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { pdf } from '@react-pdf/renderer'
@@ -385,7 +386,7 @@ export default function RelatoriosPage() {
                       <div className="flex-1 min-w-0" style={{ opacity: marcado ? 1 : 0.4 }}>
                         <p className="text-gray-700 truncate">
                           <span className="font-mono text-gray-400">{numero}</span>
-                          {' · '}{c.origem} → {c.destino}
+                          {' · '}{trajeto(c.origem, c.destino)}
                         </p>
                         <p className="text-[10px] text-gray-400">{fmt(c.data_hora)}{c.passageiro1_nome ? ` · ${c.passageiro1_nome}` : ''}</p>
                       </div>

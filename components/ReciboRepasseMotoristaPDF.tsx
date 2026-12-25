@@ -9,6 +9,7 @@
  * (nao precisa CPF/CNPJ do motorista com dados fiscais completos — so
  * nome/documento se preenchido, valor, atendimento referente, assinatura).
  */
+import { trajeto } from '@/lib/tipo-servico'
 import { Document, Page, View, Text, Image, StyleSheet } from '@react-pdf/renderer'
 import { valorPorExtenso } from '@/lib/valor-por-extenso'
 import type { VoucherEmpresa } from './VoucherPDF'
@@ -163,7 +164,7 @@ export function ReciboRepasseMotoristaPDF({ empresa, motorista, atendimento, val
         </View>
         <View style={s.linha}>
           <Text style={s.label}>Trecho</Text>
-          <Text style={s.valor}>{atendimento.origem} — {atendimento.destino}</Text>
+          <Text style={s.valor}>{trajeto(atendimento.origem, atendimento.destino, ' — ')}</Text>
         </View>
 
         {/* Composicao do valor pago — so aparece quando ha excedente ou

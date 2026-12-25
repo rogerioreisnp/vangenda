@@ -4,6 +4,7 @@
  * So faz sentido chamar quando status_pagamento === 'recebido'.
  * Duas acoes: Baixar PDF ou Enviar por email.
  */
+import { trajeto } from '@/lib/tipo-servico'
 import { useState } from 'react'
 import { pdf } from '@react-pdf/renderer'
 import { ReciboPDF, type ReciboAtendimento, type ReciboReembolso } from './ReciboPDF'
@@ -105,7 +106,7 @@ export default function ModalGerarRecibo({ empresa, cliente, atendimento, reembo
         <div className="rounded-xl p-3" style={{ background: '#F5F6F8' }}>
           <p className="text-xs text-gray-500">
             {atendimento.numero ? `Nº ${atendimento.numero} · ` : ''}
-            {atendimento.origem} → {atendimento.destino}
+            {trajeto(atendimento.origem, atendimento.destino)}
           </p>
           <p className="text-sm font-semibold text-gray-800 mt-0.5">
             Recebido de {cliente.nome}
