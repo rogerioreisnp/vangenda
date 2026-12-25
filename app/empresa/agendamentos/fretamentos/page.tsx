@@ -90,6 +90,8 @@ type Corrida = {
   status_pagamento: string | null
   valor_recebido: number | null
   data_pagamento: string | null
+  sinal_valor?: number | null
+  sinal_data?: string | null
   data_prevista_pagamento: string | null
   valor_repasse_motorista: number | null
   // Quem paga esse repasse ao motorista: 'empresa' (default) ou 'cliente'
@@ -268,6 +270,7 @@ type FormCorrida = {
   status_pagamento: string
   valor_recebido: string
   data_pagamento: string
+  sinal_data: string
   data_prevista_pagamento: string
   preco: string
   valor_repasse_motorista: string
@@ -339,6 +342,7 @@ const FORM_VAZIO: FormCorrida = {
   status_pagamento: 'a_receber',
   valor_recebido: '',
   data_pagamento: '',
+  sinal_data: '',
   data_prevista_pagamento: '',
   preco: '',
   valor_repasse_motorista: '',
@@ -482,7 +486,12 @@ function QuadroExcedentes({ c, onPatch }: { c: Corrida; onPatch: (id: string, pa
     }
     // Ja estava recebido e o total subiu: a diferenca volta pro "A receber".
     const recebido = Number(c.valor_recebido) || 0
-    if (c.status_pagamento === 'recebido' && recebido > 0 && novo.valor > recebido + 0.001) patch.status_pagamento = 'parcial'
+    if (c.status_pagamento === 'recebido' && recebido > 0 && novo.valor > recebido + 0.001) {
+      patch.status_pagamento = 'parcial'
+      // O que ja tinha entrado continua na receita do mes em que entrou.
+      patch.sinal_valor = recebido
+      patch.sinal_data = c.data_pagamento
+    }
     const { error } = await supabase.from('corridas_empresa').update(patch).eq('id', c.id)
     setSalvando(false)
     if (error) { setErro('Não foi possível lançar: ' + error.message); return }
@@ -763,7 +772,7 @@ function agruparPares(corridas: Corrida[]): CorridaAgrupada[] {
 // a query inicial de carregarDados usa e o useEffect de "buscar passado
 // sob demanda" tambem — e tem que ser o mesmo string em ambos pra os
 // registros baterem.
-const COLS_CORRIDAS = 'id, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, embarcado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra, paradas_atendimento, pagador_repasse, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
+const COLS_CORRIDAS = 'id, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, sinal_valor, sinal_data, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, embarcado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra, paradas_atendimento, pagador_repasse, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
 
 export default function AgendamentosPage() {
   const searchParams = useSearchParams()
@@ -1093,7 +1102,7 @@ export default function AgendamentosPage() {
 
   async function desfazerBaixaPagamento(c: Corrida) {
     if (!confirm(`Desfazer a baixa do pagamento deste atendimento? Ele voltará a aparecer como "a receber".`)) return
-    const patch = { status_pagamento: 'a_receber' as const, data_pagamento: null, valor_recebido: 0 }
+    const patch = { status_pagamento: 'a_receber' as const, data_pagamento: null, valor_recebido: 0, sinal_valor: null, sinal_data: null }
     const { error } = await supabase.from('corridas_empresa').update(patch).eq('id', c.id)
     if (error) { alert('Erro ao desfazer: ' + error.message); return }
     setCorridas(prev => prev.map(x => x.id === c.id ? { ...x, ...patch } : x))
@@ -1721,6 +1730,7 @@ export default function AgendamentosPage() {
       status_pagamento: statusJunto ?? (c.status_pagamento || (c.status === 'concluida' ? 'recebido' : 'a_receber')),
       valor_recebido: juntar ? paraCampo(pagoJunto || null) : recebidoNoForm(c, volta),
       data_pagamento: c.data_pagamento || '',
+      sinal_data: c.sinal_data || (juntar && juntar.sinal_data) || '',
       data_prevista_pagamento: c.data_prevista_pagamento || '',
       preco: paraCampo(juntar ? r2(baseValor + (baseValorVolta || 0)) : baseValor),
       valor_repasse_motorista: paraCampo(baseRepasse != null ? Math.max(0, baseRepasse) : null),
@@ -1778,7 +1788,7 @@ export default function AgendamentosPage() {
       data_termino: '', horario_termino: '',
       numero_voo: '',
       km_inicial: '', km_final: '', km_inicial_volta: '', km_final_volta: '',
-      status_pagamento: 'a_receber', valor_recebido: '', data_pagamento: '', data_prevista_pagamento: '',
+      status_pagamento: 'a_receber', valor_recebido: '', data_pagamento: '', sinal_data: '', data_prevista_pagamento: '',
     }))
   }
 
@@ -1959,6 +1969,11 @@ export default function AgendamentosPage() {
     const dataPagamento = form.status_pagamento === 'recebido'
       ? (form.data_pagamento || hojeStr)
       : null
+    // Sinal: guarda quanto e quando entrou. Quitado não mexe (o sinal continua no
+    // mês dele); "a receber" apaga.
+    const camposSinal = (valor: number) => form.status_pagamento === 'recebido' ? {}
+      : form.status_pagamento === 'parcial' && valor > 0 ? { sinal_valor: valor, sinal_data: form.sinal_data || hojeStr }
+      : { sinal_valor: null, sinal_data: null }
 
     const camposComuns = {
       motorista_id: form.motorista_id || null,
@@ -2057,6 +2072,7 @@ export default function AgendamentosPage() {
       forma_pagamento: form.forma_pagamento,
       status_pagamento: form.status_pagamento,
       valor_recebido: valorRecebido,
+      ...camposSinal(valorRecebido),
       data_pagamento: dataPagamento,
       data_prevista_pagamento: form.data_prevista_pagamento || null,
       valor_repasse_motorista: form.valor_repasse_motorista.trim()
@@ -2325,6 +2341,10 @@ export default function AgendamentosPage() {
           updateVolta.status_pagamento = 'parcial'
           updateVolta.valor_recebido = partes[1]
           updateVolta.data_pagamento = null
+          Object.assign(updateVolta, camposSinal(partes[1]))
+        } else if (form.status_pagamento === 'parcial' && voltaOriginal?.status_pagamento === 'parcial') {
+          // Mudou só a data do sinal: vale para os dois trechos.
+          Object.assign(updateVolta, camposSinal(Number(voltaOriginal.valor_recebido) || 0))
         }
         if (form.status_pagamento !== statusPagOriginal) {
           if (form.status_pagamento === 'recebido') {
@@ -2336,6 +2356,7 @@ export default function AgendamentosPage() {
             updateVolta.status_pagamento = 'a_receber'
             updateVolta.valor_recebido = 0
             updateVolta.data_pagamento = null
+            Object.assign(updateVolta, camposSinal(0))
           }
         }
 
@@ -2345,6 +2366,7 @@ export default function AgendamentosPage() {
           updateVolta.status_pagamento = form.status_pagamento
           updateVolta.valor_recebido = 0
           updateVolta.data_pagamento = dataPagamento
+          Object.assign(updateVolta, { sinal_valor: null, sinal_data: null })
         }
 
         // KM da volta independentes da ida. Só grava se cliente digitou
@@ -2423,6 +2445,7 @@ export default function AgendamentosPage() {
           destino: (form.destino_volta || form.origem).trim(),
           valor: isNaN(precoVolta) ? preco : precoVolta,
           valor_recebido: form.status_pagamento === 'recebido' ? (isNaN(precoVolta) ? preco : precoVolta) : partes?.[1] ?? 0,
+          ...camposSinal(partes?.[1] ?? 0),
           motorista_id: motoristaVoltaId,
           veiculo_atribuido: veiculoPadraoVolta,
           valor_repasse_motorista: repasseVolta,
@@ -7477,6 +7500,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   data_pagamento: e.target.value === 'recebido' && !f.data_pagamento
                     ? (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` })()
                     : f.data_pagamento,
+                  sinal_data: e.target.value === 'parcial' && !f.sinal_data ? new Date().toLocaleDateString('sv') : f.sinal_data,
                 }))}
                 className="campo-input">
                 <option value="a_receber">A receber</option>
@@ -7492,6 +7516,11 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 <div className="flex flex-col gap-2">
                   <Campo label={t.volta != null && !valorUnico ? 'Quanto o cliente já pagou, somando ida e volta (R$)' : 'Quanto o cliente já pagou (R$)'}>
                     <CampoValor value={form.valor_recebido} onChange={v => setForm(f => ({ ...f, valor_recebido: v }))} />
+                  </Campo>
+                  <Campo label="Quando esse dinheiro entrou?">
+                    <input type="date" value={form.sinal_data}
+                      onChange={e => setForm(f => ({ ...f, sinal_data: e.target.value }))}
+                      className="campo-input" />
                   </Campo>
                   {falta > 0 && (
                     <div className="rounded-xl px-3 py-2 flex items-center justify-between" style={{ background: '#FEF3C7' }}>

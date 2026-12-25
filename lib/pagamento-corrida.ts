@@ -55,3 +55,37 @@ export function dividirPago(valores: (number | string | null)[], pago: number): 
 export function voltaSemPreco(c: { tipo_servico?: string | null; valor: number | string | null } | null | undefined): boolean {
   return !!c && c.tipo_servico === 'viagem' && !(Number(c.valor) > 0)
 }
+
+type ComDatas = Trecho & { data_pagamento?: string | null; sinal_valor?: number | string | null; sinal_data?: string | null; created_at?: string | null }
+
+/**
+ * Dinheiro que entrou neste trecho, com a data de cada entrada: o sinal conta no
+ * mês em que foi pago e só o restante no mês da quitação (Júnior, 2026-12-25).
+ */
+export function entradas(c: ComDatas): { data: string; valor: number }[] {
+  const total = centavos(c.valor)
+  if (c.status_pagamento === 'recebido') {
+    const sinal = c.sinal_data ? Math.max(0, Math.min(total, centavos(c.sinal_valor))) : 0
+    return [
+      ...(sinal > 0 ? [{ data: c.sinal_data!, valor: sinal / 100 }] : []),
+      ...(c.data_pagamento && total > sinal ? [{ data: c.data_pagamento, valor: (total - sinal) / 100 }] : []),
+    ]
+  }
+  // Sem a data do sinal (gravado por versão antiga do app), vale a do cadastro.
+  const data = c.sinal_data || c.data_pagamento || c.created_at?.slice(0, 10)
+  const pago = c.status_pagamento === 'parcial' && vale(c) ? jaPago(c) : 0
+  return pago > 0 && data ? [{ data, valor: pago }] : []
+}
+
+/** Quanto entrou deste trecho entre duas datas (yyyy-MM-dd, as duas inclusas). */
+export function entrouNoPeriodo(c: ComDatas, inicio: string, fim: string): number {
+  return entradas(c).filter(e => e.data.slice(0, 10) >= inicio && e.data.slice(0, 10) <= fim).reduce((s, e) => s + centavos(e.valor), 0) / 100
+}
+
+/** Filtro `.or()` do banco para os trechos com alguma entrada no período. */
+export const filtroEntradas = (inicio: string, fim: string) =>
+  `and(status_pagamento.eq.recebido,data_pagamento.gte.${inicio},data_pagamento.lte.${fim}),` +
+  `and(status_pagamento.in.(parcial,recebido),sinal_data.gte.${inicio},sinal_data.lte.${fim}),` +
+  `and(status_pagamento.eq.parcial,sinal_data.is.null)`
+
+export const COLS_ENTRADAS = 'valor, status, valor_recebido, status_pagamento, data_pagamento, sinal_valor, sinal_data, created_at'

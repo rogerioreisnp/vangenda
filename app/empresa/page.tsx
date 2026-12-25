@@ -7,7 +7,7 @@ import { ptBR } from 'date-fns/locale'
 import { supabase } from '@/lib/supabase'
 import { agoraNominal } from '@/lib/data-hora'
 import { rotuloTipoServico, trajeto } from '@/lib/tipo-servico'
-import { emAberto, jaPago } from '@/lib/pagamento-corrida'
+import { COLS_ENTRADAS, emAberto, entrouNoPeriodo, filtroEntradas, jaPago } from '@/lib/pagamento-corrida'
 import { saoParIdaVolta, type TrechoDePar } from '@/lib/par-ida-volta'
 import { repasseTotal } from '@/lib/segundo-motorista'
 import { buscarReceitasRotaFixa, receitasPorData } from '@/lib/receitas-rota-fixa'
@@ -200,9 +200,9 @@ export default function EmpresaPage() {
         .eq('empresa_id', eid).eq('status', 'ativo').order('nome'),
       // Receita do mês: só o que já foi de fato recebido, na data do recebimento
       // (não na data da viagem) — faturado só entra aqui quando confirmado como pago.
-      supabase.from('corridas_empresa').select('valor').eq('empresa_id', eid)
-        .eq('status_pagamento', 'recebido')
-        .gte('data_pagamento', inicioMes).lte('data_pagamento', fimMes),
+      // O sinal entra no mês em que foi pago.
+      supabase.from('corridas_empresa').select(COLS_ENTRADAS).eq('empresa_id', eid)
+        .or(filtroEntradas(inicioMes, fimMes)),
       // A receber: toda corrida já concluída (viagem realizada) que ainda não foi
       // marcada como recebida — sem travar em mês, é um saldo corrente.
       supabase.from('corridas_empresa').select('valor, valor_recebido').eq('empresa_id', eid)
@@ -234,7 +234,7 @@ export default function EmpresaPage() {
     setCorridasHoje(contarContratos(cHoje ?? []))
     setMotoristasAtivos(mAtivos?.length ?? 0)
     const totalRecManualMes = recManualMes?.reduce((s, r) => s + (Number(r.valor) || 0), 0) ?? 0
-    setReceitaMes((recMes?.reduce((s, c) => s + (Number(c.valor) || 0), 0) ?? 0) + totalRecManualMes)
+    setReceitaMes((recMes?.reduce((s, c) => s + entrouNoPeriodo(c, inicioMes, fimMes), 0) ?? 0) + totalRecManualMes)
     setAReceberMes(aReceberData?.reduce((s, c) => s + (Number(c.valor) - Number(c.valor_recebido || 0)), 0) ?? 0)
     setCorridasConfirmadas(contarContratos(cConf ?? []))
     setCorridasSemMotorista(cSemMot?.length ?? 0)

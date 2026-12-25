@@ -1,7 +1,7 @@
 'use client'
 import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
 import CampoValor from '@/components/CampoValor'
-import { emAberto, jaPago, reais } from '@/lib/pagamento-corrida'
+import { emAberto, entrouNoPeriodo, filtroEntradas, jaPago, reais } from '@/lib/pagamento-corrida'
 import { trajeto } from '@/lib/tipo-servico'
 import { CATEGORIAS_DESPESA } from '@/lib/custos-corrida'
 import MarcaRotagenda from '@/components/MarcaRotagenda'
@@ -38,6 +38,10 @@ type CorridaFin = {
   motoristas_empresa: { nome: string; veiculo: string | null; placa: string | null } | null
   valor_repasse_motorista: number | null
 }
+
+// Atendimento com dinheiro que entrou no período. `entrou` pode ser só o sinal
+// ou só o restante; `quitado` = terminou de ser pago dentro do período.
+type CorridaRecebida = CorridaFin & { entrou: number; quitado: boolean }
 
 type Despesa = {
   id: string
@@ -199,7 +203,7 @@ export default function FinanceiroPage() {
   const [dataFimPersonalizada, setDataFimPersonalizada]       = useState(format(new Date(), 'yyyy-MM-dd'))
   const [aba, setAba]               = useState<Aba>(abaInicial)
   const [corridas, setCorridas]     = useState<CorridaFin[]>([])
-  const [corridasRecebidasPeriodo, setCorridasRecebidasPeriodo] = useState<CorridaFin[]>([])
+  const [corridasRecebidasPeriodo, setCorridasRecebidasPeriodo] = useState<CorridaRecebida[]>([])
   const [nomeClientePorId, setNomeClientePorId] = useState<Record<string, string>>({})
   const [corridasAReceberTotal, setCorridasAReceberTotal] = useState<CorridaFin[]>([])
   const [corridasProximas, setCorridasProximas] = useState<CorridaFin[]>([])
@@ -316,13 +320,12 @@ export default function FinanceiroPage() {
         .order('data', { ascending: false }),
       // Receita do período: só o que foi de fato recebido nesse período (data do
       // recebimento, não da viagem) — faturado só entra aqui quando confirmado pago.
+      // O sinal conta na data em que entrou e o restante, na da quitação.
       supabase
         .from('corridas_empresa')
-        .select(selectCorrida)
+        .select(`${selectCorrida}, sinal_valor, sinal_data, created_at`)
         .eq('empresa_id', eid)
-        .eq('status_pagamento', 'recebido')
-        .gte('data_pagamento', inicio)
-        .lte('data_pagamento', fim)
+        .or(filtroEntradas(inicio, fim))
         // Data do atendimento crescente, igual ao "A receber". Sem ordem o
         // banco devolvia na ordem de cadastro (Julimar 2026-11-08).
         .order('data_hora', { ascending: true }),
@@ -370,7 +373,14 @@ export default function FinanceiroPage() {
 
     setCorridas((corr as any) ?? [])
     setCorridasVinculo((vinculo as any) ?? [])
-    setCorridasRecebidasPeriodo((recebidas as any) ?? [])
+    setCorridasRecebidasPeriodo(((recebidas as any[]) ?? [])
+      .map(c => ({
+        ...c,
+        entrou: entrouNoPeriodo(c, inicio, fim),
+        quitado: c.status_pagamento === 'recebido' && !!c.data_pagamento && c.data_pagamento >= inicio && c.data_pagamento <= fim,
+      }))
+      // Volta de Viagem tem valor 0, mas fica: o repasse dela sai do lucro.
+      .filter(c => c.entrou > 0 || c.quitado))
     setCorridasAReceberTotal(((aReceber as any[]) ?? []).filter(c => Number(c.valor) > 0))
     setCorridasProximas(emAberto((proximas as any) ?? []) as CorridaFin[])
     const todosLancamentos = (desp as Despesa[]) ?? []
@@ -481,7 +491,7 @@ export default function FinanceiroPage() {
   // não é usada pra receita — a receita depende de quando foi RECEBIDA, não da viagem.
   const corridasConcluidas = corridas.filter(c => c.status === 'concluida')
   const corridasAReceber   = corridasAReceberTotal
-  const totalRecCorridas = corridasRecebidasPeriodo.reduce((s, c) => s + Number(c.valor), 0)
+  const totalRecCorridas = corridasRecebidasPeriodo.reduce((s, c) => s + c.entrou, 0)
   const totalRecManual   = receitasManuais.reduce((s, r) => s + Number(r.valor), 0)
   const totalRec      = totalRecCorridas + totalRecManual
   const totalValorConcluidas = corridasConcluidas.reduce((s, c) => s + Number(c.valor), 0)
@@ -490,7 +500,7 @@ export default function FinanceiroPage() {
   // Repasses pagos a motoristas parceiros das corridas RECEBIDAS no periodo —
   // reduzem o lucro real do gestor. Sem isso, o "lucro" fica inflado porque
   // ignora o que o gestor efetivamente repassou pros motoristas agregados.
-  const totalRepasseMotoristas = corridasRecebidasPeriodo.reduce(
+  const totalRepasseMotoristas = corridasRecebidasPeriodo.filter(c => c.quitado).reduce(
     (s, c) => s + repasseTotal(c as any), 0
   )
   const lucro         = totalRec - totalDesp - totalRepasseMotoristas
@@ -512,7 +522,7 @@ export default function FinanceiroPage() {
   }
   // Volta de Viagem não tem preço próprio: fica fora da lista, mas o repasse
   // dela continua no lucro (totalRepasseMotoristas usa a lista inteira).
-  const corridasRecebidasFiltradas = corridasRecebidasPeriodo.filter(c => Number(c.valor) > 0 && passaFiltroRec(c.motorista_id, c.cliente_nome, c.cliente_id))
+  const corridasRecebidasFiltradas = corridasRecebidasPeriodo.filter(c => c.entrou > 0 && passaFiltroRec(c.motorista_id, c.cliente_nome, c.cliente_id))
   // "A receber" na ordem em que cada um deve ser pago: a previsao de
   // recebimento (faturado) ou, sem previsao, a data do proprio atendimento
   // (Pix/dinheiro vence no dia do servico). Vencidas ficam no topo. Pedido
@@ -556,7 +566,7 @@ export default function FinanceiroPage() {
     )
   }
   const receitasManuaisFiltradas   = receitasManuais.filter(r => passaFiltroRec(r.motorista_id, r.descricao))
-  const totalRecCorridasFiltrado = corridasRecebidasFiltradas.reduce((s, c) => s + Number(c.valor), 0)
+  const totalRecCorridasFiltrado = corridasRecebidasFiltradas.reduce((s, c) => s + c.entrou, 0)
   const totalAReceberFiltrado    = corridasAReceberFiltradas.reduce((s, c) => s + (Number(c.valor) - Number(c.valor_recebido || 0)), 0)
   const totalRecManualFiltrado   = receitasManuaisFiltradas.reduce((s, r) => s + Number(r.valor), 0)
 
@@ -590,7 +600,7 @@ export default function FinanceiroPage() {
     const veic = [mot?.veiculo, mot?.placa].filter(Boolean).join(' · ') || 'Sem veículo'
     if (!vMap.has(key)) vMap.set(key, { key, nome, veiculo: veic, receita: 0, despesa: 0, qtd: 0 })
     const item = vMap.get(key)!
-    item.receita += Number(c.valor)
+    item.receita += c.entrou
     item.qtd++
   })
 
@@ -838,7 +848,12 @@ export default function FinanceiroPage() {
                             </p>
                             {mot?.nome && <p className="text-xs text-gray-400">🚗 {mot.nome}</p>}
                           </div>
-                          <p className="text-sm font-bold flex-shrink-0" style={{ color: '#0F6E56' }}>{fmt(Number(c.valor))}</p>
+                          <div className="text-right flex-shrink-0">
+                            <p className="text-sm font-bold" style={{ color: '#0F6E56' }}>{reais(c.entrou)}</p>
+                            {c.entrou < Number(c.valor) - 0.001 && (
+                              <p className="text-xs" style={{ color: '#6B7280' }}>{c.quitado ? 'restante' : 'sinal'} de {reais(Number(c.valor))}</p>
+                            )}
+                          </div>
                         </div>
                       </div>
                     )
@@ -1242,10 +1257,10 @@ export default function FinanceiroPage() {
                               <p className="text-xs text-gray-400">Nenhuma receita no período</p>
                             ) : (
                               <div className="flex flex-col gap-1.5">
-                                {corridasDoVeiculo.map(c => (
+                                {corridasDoVeiculo.filter(c => c.entrou > 0).map(c => (
                                   <div key={c.id} className="flex items-center justify-between gap-2 text-xs">
                                     <span className="text-gray-600 truncate">{trajeto(c.origem, c.destino)} · {c.data_hora.slice(8,10)}/{c.data_hora.slice(5,7)}</span>
-                                    <span className="font-semibold flex-shrink-0" style={{ color: '#0F6E56' }}>{fmt(Number(c.valor))}</span>
+                                    <span className="font-semibold flex-shrink-0" style={{ color: '#0F6E56' }}>{fmt(c.entrou)}</span>
                                   </div>
                                 ))}
                                 {receitasManuaisDoVeiculo.map(r => (

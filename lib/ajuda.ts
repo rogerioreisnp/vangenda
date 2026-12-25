@@ -559,7 +559,7 @@ export const DUVIDAS: Duvida[] = [
       'Em "Corridas", abra a ficha do atendimento.',
       'Toque em "Recebi só uma parte".',
       'Escreva quanto ele já pagou, ou toque em "50%".',
-      'Se quiser, coloque a data combinada para o restante, e salve.',
+      'Confira o dia em que o dinheiro entrou. Se quiser, coloque a data combinada para o restante, e salve.',
       'Quando ele pagar o resto, toque em "Marcar pagamento como recebido".',
     ],
     dica: 'Na lista, vermelho é quem ainda não pagou, amarelo é quem pagou uma parte e verde é quem já pagou tudo. O voucher mostra o que foi pago e o que falta. O restante aparece em "Financeiro", na aba "Receitas".',
@@ -595,10 +595,10 @@ export const DUVIDAS: Duvida[] = [
     pergunta: 'O que são "Receita do mês" e "A receber" no Painel?',
     busca: 'soma total valor zerado zero painel receita receber',
     passos: [
-      '"Receita do mês" é o que já foi quitado neste mês.',
+      '"Receita do mês" é o dinheiro que já entrou neste mês, contando o sinal.',
       '"Na agenda" soma o valor de tudo que está na agenda deste mês: transfer, viagem, diária, disposição, turismo e city tour.',
       '"A receber" é tudo que falta entrar: dos atendimentos já feitos e dos que ainda vão acontecer.',
-      'Quando o cliente pagar, marque na ficha do atendimento. O valor sai de "A receber" e entra na receita.',
+      'Quando o cliente pagar, marque na ficha do atendimento. O valor sai de "A receber" e entra na receita do mês em que ele pagou.',
     ],
   },
   {
