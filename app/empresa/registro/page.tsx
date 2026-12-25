@@ -20,7 +20,6 @@ type FormDados = {
   telefone: string
   email: string
   senha: string
-  confirmarSenha: string
   tipoOperacao: string
 }
 
@@ -30,9 +29,13 @@ const FORM_VAZIO: FormDados = {
   telefone: '',
   email: '',
   senha: '',
-  confirmarSenha: '',
   tipoOperacao: 'transfer',
 }
+
+const TIPOS = [
+  { valor: 'transfer',  nome: 'Transfer',  detalhe: 'Executivo e turismo' },
+  { valor: 'rota_fixa', nome: 'Rota fixa', detalhe: 'Van e táxi entre cidades' },
+]
 
 export default function RegistroEmpresaPage() {
   const [form, setForm] = useState<FormDados>(FORM_VAZIO)
@@ -44,7 +47,17 @@ export default function RegistroEmpresaPage() {
   const [emailConfirmado, setEmailConfirmado] = useState('')
   const sugestao = emailConfirmado === form.email ? null : sugerirEmail(form.email)
 
+  const [verSenha, setVerSenha] = useState(false)
+
   useEffect(() => { pixelAbriuCadastro() }, [])
+
+  // A página de vendas manda ?op=rota ou ?op=transfer conforme o que a pessoa
+  // estava vendo. Sem isso, o dono de rota fixa caía no cadastro de transfer.
+  useEffect(() => {
+    const op = new URLSearchParams(window.location.search).get('op')
+    if (op === 'rota') setForm(f => ({ ...f, tipoOperacao: 'rota_fixa' }))
+    if (op === 'transfer') setForm(f => ({ ...f, tipoOperacao: 'transfer' }))
+  }, [])
 
   const set = (k: keyof FormDados) =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -61,7 +74,6 @@ export default function RegistroEmpresaPage() {
     if (sugestao) { setConferirEmail(true); setErro('Confira o seu e-mail: parece que tem um erro de digitação.'); return }
     if (!formatoDeEmail(form.email)) { setErro('Este e-mail não existe do jeito que foi escrito. Exemplo certo: nome@gmail.com'); return }
     if (form.senha.length < 6)    { setErro('A senha precisa ter pelo menos 6 caracteres'); return }
-    if (form.senha !== form.confirmarSenha) { setErro('As senhas não coincidem'); return }
 
     setLoading(true)
     setErro('')
@@ -145,19 +157,49 @@ export default function RegistroEmpresaPage() {
             </p>
           </div>
 
+          <fieldset>
+            <legend className="text-sm font-semibold mb-1.5" style={{ color: '#374151' }}>
+              Com o que você trabalha?
+            </legend>
+            <div className="grid grid-cols-2 gap-2">
+              {TIPOS.map(t => {
+                const escolhido = form.tipoOperacao === t.valor
+                return (
+                  <label key={t.valor}
+                    className="tipo relative rounded-xl px-3 py-2.5 cursor-pointer"
+                    style={{
+                      border: `2px solid ${escolhido ? '#0F6E56' : '#e5e7eb'}`,
+                      background: escolhido ? '#E1F5EE' : '#fff',
+                    }}>
+                    <input type="radio" name="tipoOperacao" value={t.valor} checked={escolhido}
+                      onChange={set('tipoOperacao')} className="sr-only" />
+                    <span className="block text-base font-semibold leading-tight"
+                      style={{ color: escolhido ? '#085041' : '#374151' }}>
+                      {escolhido ? '✓ ' : ''}{t.nome}
+                    </span>
+                    <span className="block text-sm leading-snug mt-0.5" style={{ color: '#4B5563' }}>{t.detalhe}</span>
+                  </label>
+                )
+              })}
+            </div>
+          </fieldset>
+
           <Campo label="Nome da empresa *">
             <input value={form.nomeEmpresa} onChange={set('nomeEmpresa')}
+              name="empresa" autoComplete="organization"
               placeholder="Ex: Turismo Costa Norte" className="campo-input" />
           </Campo>
 
           <Campo label="Seu nome completo *">
             <input value={form.nome} onChange={set('nome')}
+              name="nome" autoComplete="name"
               placeholder="Ex: Maria Souza" className="campo-input" />
           </Campo>
 
           <Campo label="Telefone / WhatsApp *">
             <input value={form.telefone}
               onChange={e => { set('telefone')(e); setErroTelefone('') }} type="tel"
+              name="telefone" autoComplete="tel"
               placeholder="(95) 99999-9999" className="campo-input"
               style={erroTelefone ? { borderColor: '#f87171' } : undefined} />
             {erroTelefone && <p className="text-xs text-red-600 mt-1">⚠️ {erroTelefone}</p>}
@@ -167,6 +209,7 @@ export default function RegistroEmpresaPage() {
             <input value={form.email} type="email"
               onChange={e => { set('email')(e); setConferirEmail(false) }}
               onBlur={() => setConferirEmail(true)}
+              name="email" autoComplete="email" autoCapitalize="none"
               placeholder="empresa@email.com" className="campo-input"
               style={conferirEmail && sugestao ? { borderColor: '#f59e0b' } : undefined} />
           </Campo>
@@ -187,21 +230,17 @@ export default function RegistroEmpresaPage() {
             </div>
           )}
 
-          <Campo label="Senha *">
-            <input value={form.senha} onChange={set('senha')} type="password"
-              placeholder="Mínimo 6 caracteres" className="campo-input" />
-          </Campo>
-
-          <Campo label="Confirmar senha *">
-            <input value={form.confirmarSenha} onChange={set('confirmarSenha')} type="password"
-              placeholder="Repita a senha" className="campo-input" />
-          </Campo>
-
-          <Campo label="Tipo de operação">
-            <select value={form.tipoOperacao} onChange={set('tipoOperacao')} className="campo-input">
-              <option value="transfer">Transfer / Turismo</option>
-              <option value="rota_fixa">Rota Fixa Intermunicipal</option>
-            </select>
+          <Campo label="Crie uma senha *">
+            <div className="relative">
+              <input value={form.senha} onChange={set('senha')} type={verSenha ? 'text' : 'password'}
+                name="senha" autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                placeholder="Mínimo 6 caracteres" className="campo-input" style={{ paddingRight: 92 }} />
+              <button type="button" onClick={e => { e.preventDefault(); setVerSenha(v => !v) }}
+                aria-pressed={verSenha} aria-label={verSenha ? 'Esconder senha' : 'Mostrar senha'}
+                className="absolute inset-y-0 right-0 px-4 text-sm font-semibold" style={{ color: '#0F6E56' }}>
+                {verSenha ? 'Esconder' : 'Mostrar'}
+              </button>
+            </div>
           </Campo>
 
           {erro && (
@@ -212,8 +251,8 @@ export default function RegistroEmpresaPage() {
           )}
 
           <button onClick={cadastrar} disabled={loading}
-            className="w-full py-3.5 rounded-xl text-white text-sm font-semibold mt-1 disabled:opacity-40 active:opacity-80"
-            style={{ background: '#1D9E75' }}>
+            className="w-full py-3.5 rounded-xl text-white text-base font-semibold mt-1 disabled:opacity-40 active:opacity-80"
+            style={{ background: '#0F6E56' }}>
             {loading ? 'Criando conta...' : '🚀 Criar conta e começar o teste'}
           </button>
 
@@ -242,6 +281,7 @@ export default function RegistroEmpresaPage() {
           background: #fff; outline: none;
         }
         .campo-input:focus { border-color: #1D9E75; }
+        .tipo:focus-within { outline: 2px solid #1D9E75; outline-offset: 2px; }
       `}</style>
     </div>
   )
@@ -249,9 +289,9 @@ export default function RegistroEmpresaPage() {
 
 function Campo({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div>
-      <p className="text-xs font-medium text-gray-500 mb-1">{label}</p>
+    <label className="block">
+      <span className="block text-sm font-semibold mb-1" style={{ color: '#374151' }}>{label}</span>
       {children}
-    </div>
+    </label>
   )
 }
