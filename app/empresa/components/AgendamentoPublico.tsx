@@ -3,6 +3,7 @@ import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { formatarTelefoneWhatsApp, pareceTelefoneReal } from '@/lib/telefone'
+import { nomeDaRota, rotaEhServico, trajeto } from '@/lib/tipo-servico'
 
 function gerarPayloadPix(chave: string, nome: string, valor: number, cidade: string = 'Brasil'): string {
   const pixNome = nome.substring(0, 25).replace(/[^a-zA-Z ]/g, '')
@@ -271,6 +272,9 @@ export default function AgendamentoPublico({
     } catch {}
   }
 
+  // Transfer com diária ou serviço salvo: não tem destino nem volta.
+  const porServico = empresa.tipo_operacao !== 'rota_fixa' && !rotaManual && rotaEhServico(rotaSelecionada)
+
   async function selecionarRota(rotaId: string) {
     if (rotaId === 'manual') {
       setRotaSelecionada(null)
@@ -289,6 +293,7 @@ export default function AgendamentoPublico({
     const rota = rotas.find(r => r.id === rotaId) || null
     setRotaSelecionada(rota)
     setTurnoRF('ida')
+    if (empresa.tipo_operacao !== 'rota_fixa' && rotaEhServico(rota)) setShowRetorno(false)
     setSaidasRota([])
     setSaidaId('')
     // Cada rota tem sua própria configuração de carro fechado — trocar de
@@ -486,7 +491,7 @@ export default function AgendamentoPublico({
       const embarquePreenchido = (form.rua + form.bairro + form.municipio + form.referencia + form.cep).trim()
       const desembarquePreenchido = (form.rua_desembarque + form.bairro_desembarque + form.municipio_desembarque + form.referencia_desembarque + form.cep_desembarque).trim()
       if (!embarquePreenchido) { setErro('Informe o endereço de embarque do Passageiro 1 (pode ser o nome do local, ex: "Aeroporto")'); return }
-      if (!desembarquePreenchido) { setErro('Informe o endereço de desembarque do Passageiro 1 (pode ser o nome do local, ex: "Hotel Copacabana")'); return }
+      if (!desembarquePreenchido && !porServico) { setErro('Informe o endereço de desembarque do Passageiro 1 (pode ser o nome do local, ex: "Hotel Copacabana")'); return }
     }
     if (!rotaManual && !rotaSelecionada) return
 
@@ -529,9 +534,11 @@ export default function AgendamentoPublico({
     const p1DesembarqueVolta = concatEndereco({ rua: form.rua_retorno_desembarque, numero: form.numero_retorno_desembarque, bairro: form.bairro_retorno_desembarque, municipio: form.municipio_retorno_desembarque, referencia: form.referencia_retorno_desembarque })
     const origemSave = empresa.tipo_operacao === 'rota_fixa'
       ? (rotaSelecionada?.modo_endereco === 'livre' ? p1Embarque : embarque)
+      : porServico ? (rotaSelecionada?.origem ?? '')
       : p1Embarque || (rotaSelecionada?.origem ?? '')
     const destinoSave = empresa.tipo_operacao === 'rota_fixa'
       ? (rotaSelecionada?.modo_endereco === 'livre' ? p1Desembarque : desembarque)
+      : porServico ? p1Desembarque
       : p1Desembarque || (rotaSelecionada?.destino ?? '')
     // Volta do Passageiro 1: usa os campos estruturados (que já vêm
     // pré-preenchidos como inverso da ida se cliente não editou).
@@ -559,7 +566,7 @@ export default function AgendamentoPublico({
         retorno_horario: showRetorno && retornoHorario ? retornoHorario : null,
         retorno_origem: retornoOrigemSave || null,
         retorno_destino: retornoDestinoSave || null,
-        tipo_servico: empresa.tipo_operacao,
+        tipo_servico: porServico ? 'diaria' : empresa.tipo_operacao,
         valor: 0,
         status: 'pendente',
         motorista_id: null,
@@ -928,7 +935,7 @@ export default function AgendamentoPublico({
                       <option key={r.id} value={r.id}>
                         {empresa.tipo_operacao === 'rota_fixa'
                           ? (r.nome || 'Sem nome')
-                          : `${r.nome || `${r.origem} → ${r.destino}`}${Number(r.preco) > 0 ? ` — R$ ${Number(r.preco).toFixed(2).replace('.', ',')}` : ''}`}
+                          : `${r.nome || nomeDaRota(r)}${Number(r.preco) > 0 ? ` — R$ ${Number(r.preco).toFixed(2).replace('.', ',')}` : ''}`}
                       </option>
                     ))}
                     {empresa.tipo_operacao !== 'rota_fixa' && (
@@ -1431,7 +1438,7 @@ export default function AgendamentoPublico({
                     placeholder="Ex: Próximo ao mercado Boa Ideia" className="campo-input" />
                 </Campo>
 
-<p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mt-1">🏁 Endereço de desembarque</p>
+<p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mt-1">🏁 Endereço de desembarque{porServico ? ' (opcional)' : ''}</p>
                 <p className="text-xs text-gray-500 -mt-1">Pode ser o nome do local (ex: "Hotel Copacabana Palace") — não precisa preencher todos os campos.</p>
                 <div style={{ display: 'grid', gridTemplateColumns: '70% 30%', gap: '8px' }}>
                   <Campo label="Rua / Logradouro">
@@ -1826,7 +1833,7 @@ export default function AgendamentoPublico({
 
             {/* Retorno (só transfer) — usa os endereços dos passageiros
                 invertidos automaticamente (embarque vira desembarque). */}
-            {empresa.tipo_operacao !== 'rota_fixa' && (
+            {empresa.tipo_operacao !== 'rota_fixa' && !porServico && (
               <div className="rounded-2xl p-4 flex flex-col gap-3"
                 style={showRetorno ? { background: '#EEEDFE' } : { background: '#fff', border: '1px solid #f3f4f6' }}>
                 <button type="button" onClick={() => setShowRetorno(v => {
@@ -1997,7 +2004,7 @@ export default function AgendamentoPublico({
                 >
                   <p className="text-xs font-semibold mb-1" style={{ color: '#854F0B' }}>📋 Resumo</p>
                   <p className="text-xs text-gray-600">
-                    📍 {empresa.tipo_operacao === 'rota_fixa' ? `${embarque} → ${desembarque}` : `${rotaSelecionada.origem} → ${rotaSelecionada.destino}`}
+                    📍 {empresa.tipo_operacao === 'rota_fixa' ? `${embarque} → ${desembarque}` : nomeDaRota(rotaSelecionada)}
                   </p>
                   {empresa.tipo_operacao === 'rota_fixa' ? (
                     <p className="text-xs text-gray-600">
@@ -2021,14 +2028,15 @@ export default function AgendamentoPublico({
               if (!telFormatado) return null
               const origem = empresa.tipo_operacao === 'rota_fixa'
                 ? embarque
+                : porServico ? (rotaSelecionada?.origem || '')
                 : (concatEndereco(form) || rotaSelecionada?.origem || '')
               const destino = empresa.tipo_operacao === 'rota_fixa'
                 ? desembarque
-                : (concatEndereco({ rua: form.rua_desembarque, numero: form.numero_desembarque, bairro: form.bairro_desembarque, municipio: form.municipio_desembarque, referencia: form.referencia_desembarque }) || rotaSelecionada?.destino || '')
+                : (concatEndereco({ rua: form.rua_desembarque, numero: form.numero_desembarque, bairro: form.bairro_desembarque, municipio: form.municipio_desembarque, referencia: form.referencia_desembarque }) || (porServico ? '' : rotaSelecionada?.destino) || '')
               const dataFmt = form.data ? `${form.data.slice(8, 10)}/${form.data.slice(5, 7)}/${form.data.slice(0, 4)}` : ''
               const horarioFmt = empresa.tipo_operacao === 'rota_fixa' ? ` (${labelTurno} ${horaExibicao}h)` : ` às ${form.horario}`
               const msg = encodeURIComponent(
-                `Olá ${empresa.nome}, segue o comprovante do meu agendamento para ${dataFmt}${horarioFmt} - ${origem} → ${destino}`
+                `Olá ${empresa.nome}, segue o comprovante do meu agendamento para ${dataFmt}${horarioFmt} - ${trajeto(origem, destino)}`
               )
               return (
                 <div className="bg-white rounded-2xl p-4 border border-gray-100">
@@ -2088,7 +2096,10 @@ export default function AgendamentoPublico({
                     <p className="text-sm text-gray-700">
                       📍 {empresa.tipo_operacao === 'rota_fixa'
                         ? `${embarque} → ${desembarque}`
-                        : `${concatEndereco(form) || rotaSelecionada?.origem || ''} → ${concatEndereco({ rua: form.rua_desembarque, numero: form.numero_desembarque, bairro: form.bairro_desembarque, municipio: form.municipio_desembarque, referencia: form.referencia_desembarque }) || rotaSelecionada?.destino || ''}`}
+                        : trajeto(
+                            porServico ? rotaSelecionada?.origem : concatEndereco(form) || rotaSelecionada?.origem,
+                            concatEndereco({ rua: form.rua_desembarque, numero: form.numero_desembarque, bairro: form.bairro_desembarque, municipio: form.municipio_desembarque, referencia: form.referencia_desembarque }) || (porServico ? '' : rotaSelecionada?.destino),
+                          )}
                     </p>
                     {empresa.tipo_operacao === 'rota_fixa' ? (
                       <p className="text-sm text-gray-700">
@@ -2115,14 +2126,15 @@ export default function AgendamentoPublico({
               if (!telFormatado) return null
               const origem = empresa.tipo_operacao === 'rota_fixa'
                 ? embarque
+                : porServico ? (rotaSelecionada?.origem || '')
                 : (concatEndereco(form) || rotaSelecionada?.origem || '')
               const destino = empresa.tipo_operacao === 'rota_fixa'
                 ? desembarque
-                : (concatEndereco({ rua: form.rua_desembarque, numero: form.numero_desembarque, bairro: form.bairro_desembarque, municipio: form.municipio_desembarque, referencia: form.referencia_desembarque }) || rotaSelecionada?.destino || '')
+                : (concatEndereco({ rua: form.rua_desembarque, numero: form.numero_desembarque, bairro: form.bairro_desembarque, municipio: form.municipio_desembarque, referencia: form.referencia_desembarque }) || (porServico ? '' : rotaSelecionada?.destino) || '')
               const dataFmt = form.data ? `${form.data.slice(8, 10)}/${form.data.slice(5, 7)}/${form.data.slice(0, 4)}` : ''
               const horarioFmt = empresa.tipo_operacao === 'rota_fixa' ? ` (${labelTurno} ${horaExibicao}h)` : ` às ${form.horario}`
               const msg = encodeURIComponent(
-                `Olá ${empresa.nome}, segue o comprovante do meu agendamento para ${dataFmt}${horarioFmt} - ${origem} → ${destino}`
+                `Olá ${empresa.nome}, segue o comprovante do meu agendamento para ${dataFmt}${horarioFmt} - ${trajeto(origem, destino)}`
               )
               return (
                 <a

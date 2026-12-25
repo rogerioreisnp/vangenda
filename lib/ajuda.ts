@@ -415,11 +415,12 @@ export const DUVIDAS: Duvida[] = [
   {
     id: 'criar-rota-transfer', tema: 'rotas', so: 'transfer',
     pergunta: 'Para que servem as rotas?',
-    busca: 'criar nova rota trecho preco aeroporto hotel tabela',
+    busca: 'criar nova rota trecho preco aeroporto hotel tabela diaria servico salvar pronto',
     passos: [
       'Elas guardam os trechos que você mais faz, como aeroporto e hotel.',
-      'Toque em "Rotas" no menu de baixo e depois em "+ Adicionar rota".',
-      'Preencha a origem, o destino e, se quiser, o preço.',
+      'Toque em "Rotas" no menu de baixo e depois em "+ Adicionar rota ou serviço".',
+      'Para um trajeto, preencha a origem, o destino e, se quiser, o preço.',
+      'Para uma diária, toque em "Diária ou serviço" e escreva só o nome e o valor.',
       'Ao criar um atendimento, escolha a rota e os dados já vêm preenchidos.',
     ],
     dica: 'Se o preço muda para cada cliente, deixe em branco. Assim ele não aparece no seu link.',
@@ -586,6 +587,18 @@ export const DUVIDAS: Duvida[] = [
       'Em "Serviço", escreva o que foi combinado. Exemplo: Diária de 12 horas em Cuiabá.',
       'Preencha a data e a hora de início. O destino é opcional.',
       'Em "Endereço de embarque", coloque onde o motorista busca o cliente.',
+    ],
+    dica: 'Faz sempre a mesma diária? Salve em "Rotas", como "Diária ou serviço". Depois é só escolher na hora de criar o atendimento.',
+  },
+  {
+    id: 'somas-painel', tema: 'financeiro', so: 'transfer',
+    pergunta: 'O que são "Receita do mês" e "A receber" no Painel?',
+    busca: 'soma total valor zerado zero painel receita receber',
+    passos: [
+      '"Receita do mês" é o que já foi quitado neste mês.',
+      '"Na agenda" soma o valor de tudo que está na agenda deste mês: transfer, viagem, diária, disposição, turismo e city tour.',
+      '"A receber" é tudo que falta entrar: dos atendimentos já feitos e dos que ainda vão acontecer.',
+      'Quando o cliente pagar, marque na ficha do atendimento. O valor sai de "A receber" e entra na receita.',
     ],
   },
   {

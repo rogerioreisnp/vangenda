@@ -28,7 +28,8 @@ import {
   type ParadaAtendimento,
   normalizarParadas, limparParadas,
 } from '@/lib/paradas-atendimento'
-import { ehPorTempo, ehServicoDispose, ehTransferOuViagem, aceitaParadasPlanejadas, trajeto } from '@/lib/tipo-servico'
+import { ehPorTempo, ehServicoDispose, ehTransferOuViagem, aceitaParadasPlanejadas, trajeto, rotaEhServico, nomeDaRota } from '@/lib/tipo-servico'
+import { saoParIdaVolta } from '@/lib/par-ida-volta'
 import {
   type Excedentes, type CondicoesExcedente,
   temCondicoes, calcularExcedentes, aplicarNoAtendimento, formatarMinutos,
@@ -701,15 +702,6 @@ function statusPar(ida: Corrida, volta: Corrida): string {
   return ida.status
 }
 
-// Duas corridas formam um par quando têm o mesmo cliente e foram criadas
-// com menos de 30 segundos de diferença (ambas geradas pelo mesmo agendamento ida e volta).
-// Normaliza cliente_nome pra comparação tolerante (ignora case, espaços
-// extras). Nomes como "Nextour  Giulia" e "nextour giulia" batem como
-// iguais, evitando que par ida-volta apareça separado por typo.
-function normalizeNome(s: string | null | undefined): string {
-  return (s || '').trim().replace(/\s+/g, ' ').toLowerCase()
-}
-
 // Id compartilhado pelas duas linhas de um par ida-volta. crypto.randomUUID
 // existe em todo navegador atual, mas só em contexto seguro (https/localhost)
 // — o fallback evita quebrar o agendamento num ambiente sem isso.
@@ -722,41 +714,15 @@ function novoParId(): string {
   })
 }
 
-// Janela pra agrupar par ida-volta: aumentada de 30s pra 5 minutos.
-// O insert cria os 2 registros na mesma transação, mas latência de rede
-// e commit do banco podem espaçar mais que 30s em cenários adversos —
-// nesse caso a volta ficava "solta" e sumia do card.
-const JANELA_PAR_MS = 5 * 60 * 1000
-
-// Decide se dois registros formam par ida-volta.
-//
-// Caminho principal: par_id. Quando o gestor marca "Ida e volta", as duas
-// linhas nascem com o mesmo par_id — o vínculo é um FATO gravado, não um
-// palpite. Só isso já resolve o caso do Julimar (2026-08-05): ele criou uma
-// Diária pra um dia e um Transfer pra outro, pro mesmo cliente, e o sistema
-// juntou os dois num card só porque a heurística abaixo batia em tudo.
-//
-// Caminho legado: registros criados antes do par_id existir. Aí ainda é
-// palpite — mesmo cliente, criados com pouco tempo de diferença, telefones
-// compatíveis — e agora também exige MESMO tipo de serviço, que é o que
-// separa a Diária do Transfer do exemplo acima.
-function saoParIdaVolta(a: Corrida, b: Corrida): boolean {
-  // Vínculo explícito manda: se os dois têm par_id, é ele quem decide.
-  if (a.par_id && b.par_id) return a.par_id === b.par_id
-  // Um tem vínculo e o outro não: o que tem par_id já pertence a outro par,
-  // então nunca casa por palpite com um avulso.
-  if (a.par_id || b.par_id) return false
-
-  if (normalizeNome(a.cliente_nome) !== normalizeNome(b.cliente_nome)) return false
-  // Ida e volta são sempre o MESMO serviço contratado — uma Diária nunca é
-  // a volta de um Transfer.
-  if ((a.tipo_servico || 'transfer') !== (b.tipo_servico || 'transfer')) return false
-  const dt = Math.abs(new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
-  if (dt >= JANELA_PAR_MS) return false
-  const telA = (a.cliente_telefone || '').trim()
-  const telB = (b.cliente_telefone || '').trim()
-  if (telA && telB && telA !== telB) return false
-  return true
+// Tipos sem volta (diária, disposição...): o que limpar no formulário.
+const SEM_VOLTA = {
+  ida_volta: false,
+  origem_volta: '', destino_volta: '',
+  data_retorno: '', horario_retorno: '',
+  preco_volta: '', observacoes_volta: '',
+  anexos_observacoes_volta_urls: [],
+  km_inicial_volta: '', km_final_volta: '',
+  valor_repasse_volta: '', valor_repasse2_volta: '',
 }
 
 function agruparPares(corridas: Corrida[]): CorridaAgrupada[] {
@@ -1827,13 +1793,24 @@ export default function AgendamentosPage() {
     }
     const rota = rotasOpcoes.find(r => r.id === rotaId)
     if (rota) {
-      setForm(f => ({
-        ...f,
-        rota_id: rotaId,
-        origem: rota.origem || '',
-        destino: rota.destino || '',
-        preco: paraCampo(rota.preco),
-      }))
+      const servico = rotaEhServico(rota)
+      const eraServico = rotaEhServico(rotasOpcoes.find(r => r.id === form.rota_id))
+      setForm(f => {
+        // Serviço salvo (diária) já traz o tipo certo; quem está em Disposição,
+        // City tour ou Turismo continua no seu. Trocar o serviço por um trajeto
+        // desfaz. Par que já existe não muda de tipo: a volta é uma linha real.
+        const base = voltaIdEditando ? f
+          : servico && !ehServicoDispose(f.tipo_servico) ? { ...f, ...SEM_VOLTA, tipo_servico: 'diaria' }
+          : !servico && eraServico && f.tipo_servico === 'diaria' ? { ...f, tipo_servico: 'transfer' }
+          : f
+        return {
+          ...base,
+          rota_id: rotaId,
+          origem: rota.origem || '',
+          destino: servico ? '' : rota.destino || '',
+          preco: paraCampo(rota.preco),
+        }
+      })
     }
   }
 
@@ -3414,6 +3391,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
 
   const rotaManual = form.rota_id === 'manual'
   const camposRotaBloqueados = form.rota_id !== '' && form.rota_id !== 'manual'
+  // Serviço salvo não tem destino: o campo fica livre para quem quiser pôr um.
+  const destinoBloqueado = camposRotaBloqueados && !rotaEhServico(rotasOpcoes.find(r => r.id === form.rota_id))
 
   return (
     <div>
@@ -6042,14 +6021,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   // dela no salvar (a volta ficava com o repasse da ida).
                   if (ehServicoDispose(tipo) && !voltaIdEditando) {
                     return {
-                      ...f, tipo_servico: tipo,
-                      ida_volta: false,
-                      origem_volta: '', destino_volta: '',
-                      data_retorno: '', horario_retorno: '',
-                      preco_volta: '', observacoes_volta: '',
-                      anexos_observacoes_volta_urls: [],
-                      km_inicial_volta: '', km_final_volta: '',
-                      valor_repasse_volta: '', valor_repasse2_volta: '',
+                      ...f, ...SEM_VOLTA, tipo_servico: tipo,
                     }
                   }
                   // Viagem tem um valor só e os outros tipos têm dois: soma ou
@@ -6410,10 +6382,10 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   {(() => {
                     const renderOpt = (r: RotaOpcao) => (
                       <option key={r.id} value={r.id}>
-                        {trajeto(r.origem, r.destino)} — R$ {Number(r.preco).toFixed(2).replace('.', ',')}
+                        {nomeDaRota(r)} — R$ {Number(r.preco).toFixed(2).replace('.', ',')}
                       </option>
                     )
-                    const { favoritos, demais, temFavorito } = agruparFavoritos(rotasOpcoes, r => `${trajeto(r.origem, r.destino)}`)
+                    const { favoritos, demais, temFavorito } = agruparFavoritos(rotasOpcoes, r => nomeDaRota(r))
                     return temFavorito ? (
                       <>
                         <optgroup label="⭐ Favoritas">{favoritos.map(renderOpt)}</optgroup>
@@ -6458,12 +6430,12 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 <input
                   value={form.destino}
                   onChange={e => setForm(f => ({ ...f, destino: e.target.value }))}
-                  readOnly={camposRotaBloqueados}
+                  readOnly={destinoBloqueado}
                   placeholder={ehServicoDispose(form.tipo_servico) ? 'Ex: Petrópolis, Campo do Grêmio (deixe vazio se ainda não sabe)' : 'Ex: Hotel Tropical'}
                   className="campo-input"
                   style={{
-                    background: camposRotaBloqueados ? '#f9fafb' : '#fff',
-                    color: camposRotaBloqueados ? '#6B7280' : '#222',
+                    background: destinoBloqueado ? '#f9fafb' : '#fff',
+                    color: destinoBloqueado ? '#6B7280' : '#222',
                   }}
                 />
               </Campo>

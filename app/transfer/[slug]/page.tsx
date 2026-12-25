@@ -3,6 +3,7 @@ import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { formatarTelefoneWhatsApp } from '@/lib/telefone'
+import { nomeDaRota, rotaEhServico, trajeto } from '@/lib/tipo-servico'
 
 type EmpresaTransfer = {
   id: string
@@ -46,6 +47,7 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
   const [rotas, setRotas] = useState<RotaOpcao[]>([])
   const [rotaSelecionada, setRotaSelecionada] = useState<RotaOpcao | null>(null)
   const [rotaManual, setRotaManual] = useState(false)
+  const [embarqueServico, setEmbarqueServico] = useState('')
   const [loading, setLoading] = useState(true)
   const [etapa, setEtapa] = useState<'form' | 'sucesso'>('form')
   const [showPassageiro2, setShowPassageiro2] = useState(false)
@@ -182,9 +184,14 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
     setRotaSelecionada(rota)
     setRotaManual(false)
     if (rota) {
-      setForm(f => ({ ...f, origem: rota.origem ?? '', destino: rota.destino ?? '' }))
+      setForm(f => ({ ...f, origem: rota.origem ?? '', destino: rotaEhServico(rota) ? '' : rota.destino ?? '' }))
+      if (rotaEhServico(rota)) setShowRetorno(false)
     }
   }
+
+  // Diária ou serviço salvo: não tem destino nem volta. O cliente diz onde quer
+  // embarcar, e isso vai para o endereço de embarque da ficha.
+  const porServico = rotaEhServico(rotaSelecionada)
 
   async function enviar() {
     setErroMsg(null)
@@ -193,7 +200,8 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
     if (!form.data) { setErroMsg('Data é obrigatória'); return }
     if (!form.horario) { setErroMsg('Horário é obrigatório'); return }
     if (!form.origem.trim()) { setErroMsg('Origem é obrigatória'); return }
-    if (!form.destino.trim()) { setErroMsg('Destino é obrigatório'); return }
+    if (porServico && !embarqueServico.trim()) { setErroMsg('Informe o local de embarque'); return }
+    if (!porServico && !form.destino.trim()) { setErroMsg('Destino é obrigatório'); return }
     if (showRetorno && !form.retorno_data) { setErroMsg('Data do retorno é obrigatória'); return }
     if (!empresa) return
 
@@ -207,7 +215,8 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
       // lib/data-hora.ts). Com -03:00 o painel mostrava 3h a mais.
       data_hora: `${form.data}T${form.horario}:00`,
       origem: form.origem.trim(),
-      destino: form.destino.trim(),
+      destino: porServico ? '' : form.destino.trim(),
+      ...(porServico ? { rua: embarqueServico.trim() } : {}),
       numero_voo: form.numero_voo.trim() || null,
       forma_pagamento: form.forma_pagamento,
       observacoes: form.observacoes.trim() || null,
@@ -217,7 +226,7 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
       retorno_horario: showRetorno && form.retorno_horario ? form.retorno_horario : null,
       retorno_origem: showRetorno && form.retorno_origem.trim() ? form.retorno_origem.trim() : null,
       retorno_destino: showRetorno && form.retorno_destino.trim() ? form.retorno_destino.trim() : null,
-      tipo_servico: 'transfer',
+      tipo_servico: porServico ? 'diaria' : 'transfer',
       valor: (rotaSelecionada?.preco || 0) * (showRetorno ? 2 : 1),
       status: 'pendente',
     })
@@ -328,8 +337,8 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
                     {rotas.map(r => (
                       <option key={r.id} value={r.id}>
                         {r.nome
-                          ? `${r.nome} — ${r.origem} → ${r.destino}`
-                          : `${r.origem} → ${r.destino}`}
+                          ? `${r.nome} — ${nomeDaRota(r)}`
+                          : nomeDaRota(r)}
                       </option>
                     ))}
                     <option value="manual">✏️ Outra rota (digitar manualmente)</option>
@@ -356,7 +365,7 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
               </div>
 
               {/* Origem/Destino: bloqueado se rota selecionada, livre se manual ou sem rotas */}
-              <Campo label="Origem *">
+              <Campo label={porServico ? 'Serviço *' : 'Origem *'}>
                 <input value={form.origem}
                   onChange={e => setForm(f => ({ ...f, origem: e.target.value }))}
                   readOnly={!!rotaSelecionada && !rotaManual}
@@ -364,6 +373,14 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
                   className="campo-input"
                   style={rotaSelecionada && !rotaManual ? { background: '#f9fafb', color: '#6B7280' } : {}} />
               </Campo>
+              {porServico ? (
+              <Campo label="Local de embarque *">
+                <input value={embarqueServico}
+                  onChange={e => setEmbarqueServico(e.target.value)}
+                  placeholder="Ex: Hotel, Aeroporto, Endereço..."
+                  className="campo-input" />
+              </Campo>
+              ) : (
               <Campo label="Destino *">
                 <input value={form.destino}
                   onChange={e => setForm(f => ({ ...f, destino: e.target.value }))}
@@ -372,6 +389,7 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
                   className="campo-input"
                   style={rotaSelecionada && !rotaManual ? { background: '#f9fafb', color: '#6B7280' } : {}} />
               </Campo>
+              )}
 
               <Campo label="Número do voo">
                 <input value={form.numero_voo}
@@ -437,6 +455,7 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
             </div>
 
             {/* Retorno */}
+            {!porServico && (
             <div className="rounded-2xl p-4 flex flex-col gap-3" style={{ background: showRetorno ? '#EEEDFE' : '#fff', border: showRetorno ? 'none' : '1px solid #f3f4f6' }}>
               <button onClick={() => setShowRetorno(v => {
                 const novo = !v
@@ -494,6 +513,7 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
                 </>
               )}
             </div>
+            )}
 
             {erroMsg && (
               <div style={{ background: '#FCEBEB', borderColor: '#F5BCBC' }}
@@ -526,7 +546,8 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
                 <p className="text-xs font-semibold text-gray-500 mb-2">Resumo da solicitação</p>
                 <div className="flex flex-col gap-1.5">
                   <p className="text-sm text-gray-700">👤 {form.nome}</p>
-                  <p className="text-sm text-gray-700">📍 {form.origem} → {form.destino}</p>
+                  <p className="text-sm text-gray-700">📍 {trajeto(form.origem, form.destino)}</p>
+                  {porServico && <p className="text-sm text-gray-700">🚩 Embarque: {embarqueServico}</p>}
                   <p className="text-sm text-gray-700">
                     📅 {form.data.split('-').reverse().join('/')} às {form.horario}
                   </p>
@@ -547,7 +568,7 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
               if (!telFmt) return null
               const dataFmt = form.data.split('-').reverse().join('/')
               const msg = encodeURIComponent(
-                `Olá ${empresa.nome}, acabei de solicitar um transfer pelo site. Meu nome é ${form.nome}, para o dia ${dataFmt} às ${form.horario}, de ${form.origem} para ${form.destino}.`
+                `Olá ${empresa.nome}, acabei de solicitar um transfer pelo site. Meu nome é ${form.nome}, para o dia ${dataFmt} às ${form.horario}, ${porServico ? `${form.origem}, embarque em ${embarqueServico}` : `de ${form.origem} para ${form.destino}`}.`
               )
               return (
                 <a href={`https://wa.me/${telFmt}?text=${msg}`} target="_blank" rel="noopener noreferrer"
@@ -563,6 +584,9 @@ export default function TransferSlugPage({ params }: { params: { slug: string } 
               setErroMsg(null)
               setShowPassageiro2(false)
               setShowRetorno(false)
+              setRotaSelecionada(null)
+              setRotaManual(false)
+              setEmbarqueServico('')
               setForm(f => ({
                 nome: f.nome,
                 telefone: f.telefone,

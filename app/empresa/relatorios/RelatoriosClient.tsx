@@ -11,6 +11,7 @@
  *    dono/gestor do cliente PJ prefere PDF pra visao rapida.
  */
 import { trajeto } from '@/lib/tipo-servico'
+import { voltaSemPreco } from '@/lib/pagamento-corrida'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { pdf } from '@react-pdf/renderer'
@@ -45,6 +46,7 @@ type Corrida = {
   numero_reserva: number | null
   origem: string
   destino: string
+  tipo_servico: string | null
   data_hora: string
   cliente_id: string | null
   cliente_nome: string
@@ -128,9 +130,9 @@ export default function RelatoriosPage() {
   async function carregarCorridas() {
     if (!empresaId) return
     let q = supabase.from('corridas_empresa')
-      .select('id, numero_reserva, origem, destino, data_hora, cliente_id, cliente_nome, passageiro1_nome, motorista_id, motoristas_empresa(nome), valor, status, excedentes')
+      .select('id, numero_reserva, origem, destino, data_hora, cliente_id, cliente_nome, passageiro1_nome, motorista_id, motoristas_empresa(nome), valor, status, tipo_servico, excedentes')
       .eq('empresa_id', empresaId)
-      .neq('status', 'cancelada')
+      .not('status', 'in', '(cancelada,recusada)')
       .gte('data_hora', `${dataInicio}T00:00:00`)
       .lte('data_hora', `${dataFim}T23:59:59`)
       .order('data_hora', { ascending: true })
@@ -190,6 +192,7 @@ export default function RelatoriosPage() {
     passageiro: c.passageiro1_nome || null,
     motorista: c.motoristas_empresa?.nome || null,
     valor: Number(c.valor) || 0,
+    incluso: voltaSemPreco(c),
     excedentes: (c.excedentes?.aplicado?.itens || []).map(i => ({ descricao: i.descricao, total: Number(i.total) || 0 })),
   }))
   // Reembolso só entra se o atendimento dele estiver marcado.
@@ -391,7 +394,7 @@ export default function RelatoriosPage() {
                         <p className="text-[10px] text-gray-400">{fmt(c.data_hora)}{c.passageiro1_nome ? ` · ${c.passageiro1_nome}` : ''}</p>
                       </div>
                       <p className="font-semibold text-gray-700 flex-shrink-0 ml-1" style={{ opacity: marcado ? 1 : 0.4 }}>
-                        R$ {(Number(c.valor) || 0).toFixed(2).replace('.', ',')}
+                        {voltaSemPreco(c) ? 'Incluso na ida' : `R$ ${(Number(c.valor) || 0).toFixed(2).replace('.', ',')}`}
                       </p>
                     </label>
                   )

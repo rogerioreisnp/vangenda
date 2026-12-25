@@ -22,6 +22,7 @@ export type LinhaConsolidado = {
   // a coluna some pra nao poluir.
   motorista?: string | null
   valor: number
+  incluso?: boolean                // volta de Viagem: o preço está todo na ida
   // Excedentes (hora extra, hora parada, km excedente) aplicados neste
   // atendimento. Ja estao somados em `valor`; aqui servem pra detalhar no
   // PDF. Julimar 2026-11-29: nota consolidada escondia esse breakdown que
@@ -231,7 +232,7 @@ export function ReciboConsolidadoPDF({ empresa, cliente, periodo, linhas, reembo
                       <Text style={{ ...s.td, ...s.colTrecho }}>{trajeto(l.origem, l.destino, ' — ')}</Text>
                       <Text style={{ ...s.td, ...s.colPassag }}>{l.passageiro || '—'}</Text>
                       {temMotorista && <Text style={{ ...s.td, ...s.colMot }}>{l.motorista || '—'}</Text>}
-                      <Text style={{ ...s.td, ...s.colValor }}>R$ {fmtBRL(l.valor)}</Text>
+                      <Text style={{ ...s.td, ...s.colValor }}>{l.incluso ? 'Incluso' : `R$ ${fmtBRL(l.valor)}`}</Text>
                     </View>
                     {exc.length > 0 && (
                       <>

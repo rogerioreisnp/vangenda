@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
 import { quemChamou } from '@/lib/quem-chamou'
+import { trajeto } from '@/lib/tipo-servico'
 import { escolherPedido, pedidosRecentes, JANELA_PEDIDO_MS } from '@/lib/pedido-recente'
 
 /**
@@ -89,7 +90,7 @@ export async function POST(req: NextRequest) {
       await enviarPush(
         gestor.user_id,
         '🚗 Nova solicitação!',
-        `${nomeBase(pedido.cliente_nome) || 'Cliente'} solicitou: ${pedido.origem} → ${pedido.destino}`,
+        `${nomeBase(pedido.cliente_nome) || 'Cliente'} solicitou: ${trajeto(pedido.origem, pedido.destino)}`,
         '/empresa/agendamentos/fretamentos',
       )
       return NextResponse.json({ ok: true })

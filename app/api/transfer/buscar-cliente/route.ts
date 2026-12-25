@@ -1,3 +1,4 @@
+import { ehPorTempo } from '@/lib/tipo-servico'
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest) {
     // diferente em atendimentos antigos).
     const { data: corridas } = await supabase
       .from('corridas_empresa')
-      .select('cliente_nome, cliente_telefone, origem, destino')
+      .select('cliente_nome, cliente_telefone, origem, destino, tipo_servico')
       .eq('empresa_id', empresa.id)
       .order('created_at', { ascending: false })
       .limit(50)
@@ -73,7 +74,8 @@ export async function POST(req: NextRequest) {
       ok: true,
       encontrado: true,
       nome: match.cliente_nome || null,
-      origem: match.origem || null,
+      // Em Diária e Disposição a origem é o nome do serviço, não um endereço.
+      origem: (!ehPorTempo(match.tipo_servico) && match.origem) || null,
       destino: match.destino || null,
     })
   } catch (err) {

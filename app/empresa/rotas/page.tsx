@@ -6,6 +6,7 @@ import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { ordenarFavNome } from '@/lib/favoritos'
+import { nomeDaRota, rotaEhServico } from '@/lib/tipo-servico'
 import BotaoFavorito from '@/components/BotaoFavorito'
 
 type MotoristaOpcao = {
@@ -25,6 +26,7 @@ type Rota = {
 }
 
 type FormRota = {
+  servico: boolean // diária ou serviço por tempo: só o nome, sem destino
   origem: string
   destino: string
   distancia_km: string
@@ -105,7 +107,7 @@ export default function RotasPage() {
   const [loading, setLoading] = useState(true)
   const [modalAberto, setModalAberto] = useState(false)
   const [editando, setEditando] = useState<Rota | null>(null)
-  const [form, setForm] = useState<FormRota>({ origem: '', destino: '', distancia_km: '', preco: '', motorista_id: '', veiculo_placa: '' })
+  const [form, setForm] = useState<FormRota>({ servico: false, origem: '', destino: '', distancia_km: '', preco: '', motorista_id: '', veiculo_placa: '' })
   const [motoristasOpcoes, setMotoristasOpcoes] = useState<MotoristaOpcao[]>([])
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
@@ -194,16 +196,18 @@ export default function RotasPage() {
 
   function abrirAdicionar() {
     setEditando(null)
-    setForm({ origem: '', destino: '', distancia_km: '', preco: '', motorista_id: '', veiculo_placa: '' })
+    setForm({ servico: false, origem: '', destino: '', distancia_km: '', preco: '', motorista_id: '', veiculo_placa: '' })
     setErro('')
     setModalAberto(true)
   }
 
   function abrirEditar(r: Rota) {
     setEditando(r)
+    const servico = rotaEhServico(r)
     setForm({
+      servico,
       origem: r.origem,
-      destino: r.destino,
+      destino: servico ? '' : r.destino,
       distancia_km: r.distancia_km != null ? String(r.distancia_km) : '',
       preco: r.preco ? paraCampo(r.preco) : '',
       motorista_id: r.motorista_id || '',
@@ -214,8 +218,12 @@ export default function RotasPage() {
   }
 
   async function salvar() {
-    if (!form.origem.trim() || !form.destino.trim()) {
-      setErro('Origem e destino são obrigatórios')
+    if (form.servico && !form.origem.trim()) {
+      setErro('Escreva o nome do serviço')
+      return
+    }
+    if (!form.servico && (!form.origem.trim() || !form.destino.trim())) {
+      setErro('Origem e destino são obrigatórios. Se for uma diária, escolha "Diária ou serviço" no alto.')
       return
     }
     // Preco e opcional: muitos gestores negociam valor por cliente, nao por
@@ -232,8 +240,8 @@ export default function RotasPage() {
 
     const payload = {
       origem: form.origem.trim(),
-      destino: form.destino.trim(),
-      distancia_km: form.distancia_km.trim() ? Math.round(lerNumero(form.distancia_km)) || null : null,
+      destino: form.servico ? '' : form.destino.trim(),
+      distancia_km: !form.servico && form.distancia_km.trim() ? Math.round(lerNumero(form.distancia_km)) || null : null,
       preco: precoNum,
       motorista_id: form.motorista_id || null,
       veiculo_placa: form.veiculo_placa.trim() || null,
@@ -1195,23 +1203,23 @@ export default function RotasPage() {
           onClick={abrirAdicionar}
           className="w-full py-3 rounded-xl text-sm font-semibold"
           style={{ background: '#1D9E75', color: '#fff' }}>
-          + Adicionar rota
+          + Adicionar rota ou serviço
         </button>
 
         {rotas.length === 0 ? (
           <div className="bg-white rounded-2xl p-6 border border-gray-100 text-center">
             <p className="text-3xl mb-2">🛣️</p>
             <p className="text-sm text-gray-500">Nenhuma rota cadastrada ainda.</p>
-            <p className="text-xs text-gray-400 mt-1">As rotas serão usadas para pré-preencher valores no agendamento.</p>
+            <p className="text-xs text-gray-400 mt-1">Salve aqui seus trajetos e diárias. No atendimento, é só escolher e os dados já entram.</p>
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            {ordenarFavNome(rotas, r => `${r.origem} → ${r.destino}`).map(r => (
+            {ordenarFavNome(rotas, r => nomeDaRota(r)).map(r => (
               <div key={r.id} className="bg-white rounded-2xl p-4 border border-gray-100">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-gray-800">
-                      {r.origem} → {r.destino}
+                      {nomeDaRota(r)}
                     </p>
                     <div className="flex items-center gap-3 mt-1">
                       <p className="text-sm font-bold" style={{ color: '#0F6E56' }}>
@@ -1252,12 +1260,37 @@ export default function RotasPage() {
             <button onClick={() => setModalAberto(false)} style={{ color: '#9FE1CB' }} className="text-2xl">‹</button>
             <div>
               <p style={{ color: '#E1F5EE' }} className="text-sm font-semibold">
-                {editando ? 'Editar rota' : 'Nova rota'}
+                {form.servico ? (editando ? 'Editar serviço' : 'Novo serviço') : (editando ? 'Editar rota' : 'Nova rota')}
               </p>
             </div>
           </div>
 
           <div className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-3">
+            <Campo label="O que você quer salvar?">
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { servico: false, nome: '🛣️ Trajeto', desc: 'Origem e destino' },
+                  { servico: true, nome: '🕐 Diária ou serviço', desc: 'Só o nome e o valor' },
+                ].map(op => (
+                  <button key={op.nome} type="button" aria-pressed={form.servico === op.servico}
+                    onClick={() => { setForm(f => ({ ...f, servico: op.servico })); setErro('') }}
+                    className="rounded-xl px-2 py-2.5 border text-center"
+                    style={form.servico === op.servico
+                      ? { background: '#E1F5EE', borderColor: '#1D9E75', color: '#085041' }
+                      : { background: '#fff', borderColor: '#e5e7eb', color: '#6B7280' }}>
+                    <span className="block text-sm font-semibold">{op.nome}</span>
+                    <span className="block text-xs mt-0.5">{op.desc}</span>
+                  </button>
+                ))}
+              </div>
+            </Campo>
+            {form.servico && (
+              <Campo label="Serviço *">
+                <input value={form.origem} onChange={e => setForm(f => ({ ...f, origem: e.target.value }))}
+                  placeholder="Ex: Sedan, diária de 12 horas em Cuiabá" className="campo-input" />
+              </Campo>
+            )}
+            {!form.servico && (<>
             <Campo label="Origem *">
               <input value={form.origem} onChange={e => setForm(f => ({ ...f, origem: e.target.value }))}
                 placeholder="Ex: Aeroporto de Manaus" className="campo-input" />
@@ -1271,6 +1304,7 @@ export default function RotasPage() {
                 onChange={e => setForm(f => ({ ...f, distancia_km: e.target.value }))}
                 placeholder="Ex: 25" className="campo-input" min={0} />
             </Campo>
+            </>)}
             <Campo label="Preço (R$) — opcional">
               <CampoValor value={form.preco} onChange={v => setForm(f => ({ ...f, preco: v }))}
                 placeholder="Deixe em branco se o valor variar por cliente" />
@@ -1307,7 +1341,7 @@ export default function RotasPage() {
             <button onClick={salvar} disabled={salvando}
               className="w-full py-3.5 rounded-xl text-white text-sm font-semibold mt-2 disabled:opacity-40"
               style={{ background: '#1D9E75' }}>
-              {salvando ? 'Salvando...' : editando ? 'Salvar alterações' : 'Adicionar rota'}
+              {salvando ? 'Salvando...' : editando ? 'Salvar alterações' : form.servico ? 'Adicionar serviço' : 'Adicionar rota'}
             </button>
           </div>
 

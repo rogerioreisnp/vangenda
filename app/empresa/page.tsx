@@ -6,7 +6,9 @@ import { format, startOfMonth, endOfMonth, subDays, addDays } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { supabase } from '@/lib/supabase'
 import { agoraNominal } from '@/lib/data-hora'
-import { trajeto } from '@/lib/tipo-servico'
+import { rotuloTipoServico, trajeto } from '@/lib/tipo-servico'
+import { emAberto, jaPago } from '@/lib/pagamento-corrida'
+import { saoParIdaVolta, type TrechoDePar } from '@/lib/par-ida-volta'
 import { repasseTotal } from '@/lib/segundo-motorista'
 import { buscarReceitasRotaFixa, receitasPorData } from '@/lib/receitas-rota-fixa'
 import { formatarTelefoneWhatsApp } from '@/lib/telefone'
@@ -22,6 +24,9 @@ type ProximaCorrida = {
   valor: number
   status: string
   cliente_nome: string
+  cliente_telefone: string | null
+  tipo_servico: string | null
+  par_id: string | null
   motoristas_empresa: { nome: string } | null
   retorno_data: string | null
   retorno_horario: string | null
@@ -54,19 +59,6 @@ function statusParProxima(ida: ProximaCorrida, volta: ProximaCorrida): string {
   return ida.status
 }
 
-// Match tolerante pra agrupar par ida-volta. Nomes normalizados (trim,
-// espaços colapsados, lowercase), janela de 5 minutos (antes eram 30s
-// e insert com latência de rede quebrava). Mesma regra usada no
-// fretamentos/page.tsx — mantém consistente em toda a app.
-function normalizeNomeCliente(s: string | null | undefined): string {
-  return (s || '').trim().replace(/\s+/g, ' ').toLowerCase()
-}
-const JANELA_PAR_MS_HUB = 5 * 60 * 1000
-function saoParProximas(a: ProximaCorrida, b: ProximaCorrida): boolean {
-  if (normalizeNomeCliente(a.cliente_nome) !== normalizeNomeCliente(b.cliente_nome)) return false
-  return Math.abs(new Date(a.created_at).getTime() - new Date(b.created_at).getTime()) < JANELA_PAR_MS_HUB
-}
-
 function agruparProximas(corridas: ProximaCorrida[]): ProximaAgrupada[] {
   const usados = new Set<string>()
   const resultado: ProximaAgrupada[] = []
@@ -77,7 +69,7 @@ function agruparProximas(corridas: ProximaCorrida[]): ProximaAgrupada[] {
     for (let j = i + 1; j < corridas.length; j++) {
       if (usados.has(corridas[j].id)) continue
       const b = corridas[j]
-      if (saoParProximas(a, b)) { parIdx = j; break }
+      if (saoParIdaVolta(a, b)) { parIdx = j; break }
     }
     if (parIdx !== -1) {
       const b = corridas[parIdx]
@@ -93,35 +85,20 @@ function agruparProximas(corridas: ProximaCorrida[]): ProximaAgrupada[] {
   return resultado
 }
 
-function contarContratos(corridas: { id: string; created_at: string; cliente_nome: string; origem: string; destino: string; data_hora?: string }[]): number {
-  const usados = new Set<string>()
-  let total = 0
-  for (let i = 0; i < corridas.length; i++) {
-    if (usados.has(corridas[i].id)) continue
-    const a = corridas[i]
-    let parEncontrado = false
-    for (let j = i + 1; j < corridas.length; j++) {
-      if (usados.has(corridas[j].id)) continue
-      const b = corridas[j]
-      if (
-        normalizeNomeCliente(a.cliente_nome) === normalizeNomeCliente(b.cliente_nome) &&
-        Math.abs(new Date(a.created_at).getTime() - new Date(b.created_at).getTime()) < JANELA_PAR_MS_HUB
-      ) {
-        usados.add(a.id)
-        usados.add(b.id)
-        total++
-        parEncontrado = true
-        break
-      }
-    }
-    if (!parEncontrado) {
-      usados.add(a.id)
-      total++
-    }
-  }
-  return total
+// Ida e volta no mesmo dia contam como um atendimento só.
+function contarContratos(corridas: TrechoDePar[]): number {
+  const contados: TrechoDePar[] = []
+  for (const c of corridas) if (!contados.some(x => saoParIdaVolta(x, c))) contados.push(c)
+  return contados.length
 }
 
+// Lançamentos do Financeiro por tipo: receita lançada à mão é receita, não
+// despesa (o gráfico somava tudo como despesa).
+function somador(lista: { data: string; valor: number | string; tipo: string | null }[] | null) {
+  return (tipo: 'receita' | 'despesa', noPeriodo: (data: string) => boolean) => (lista ?? [])
+    .filter(l => (l.tipo === 'receita' ? 'receita' : 'despesa') === tipo && noPeriodo(l.data))
+    .reduce((s, l) => s + Number(l.valor), 0)
+}
 
 export default function EmpresaPage() {
   const [nomeGestor, setNomeGestor] = useState<string | null>(null)
@@ -133,6 +110,8 @@ export default function EmpresaPage() {
   const [motoristasAtivos, setMotoristasAtivos] = useState(0)
   const [receitaMes, setReceitaMes] = useState(0)
   const [aReceberMes, setAReceberMes] = useState(0)
+  const [aReceberProximas, setAReceberProximas] = useState(0)
+  const [agendadoMes, setAgendadoMes] = useState(0)
   const [corridasConfirmadas, setCorridasConfirmadas] = useState(0)
   const [corridasSemMotorista, setCorridasSemMotorista] = useState(0)
 
@@ -211,10 +190,12 @@ export default function EmpresaPage() {
       { data: cSemMot },
       { data: prox },
       { data: recManualMes },
+      { data: aFazer },
+      { data: doMes },
     ] = await Promise.all([
-      supabase.from('corridas_empresa').select('id, created_at, cliente_nome, origem, destino').eq('empresa_id', eid)
+      supabase.from('corridas_empresa').select('id, created_at, cliente_nome, cliente_telefone, tipo_servico, par_id').eq('empresa_id', eid)
         .gte('data_hora', `${hoje}T00:00:00`).lte('data_hora', `${hoje}T23:59:59`)
-        .neq('status', 'cancelada'),
+        .not('status', 'in', '(cancelada,recusada)'),
       supabase.from('motoristas_empresa').select('id, nome, telefone, veiculo, placa, cor')
         .eq('empresa_id', eid).eq('status', 'ativo').order('nome'),
       // Receita do mês: só o que já foi de fato recebido, na data do recebimento
@@ -227,18 +208,29 @@ export default function EmpresaPage() {
       supabase.from('corridas_empresa').select('valor, valor_recebido').eq('empresa_id', eid)
         .eq('status', 'concluida')
         .neq('status_pagamento', 'recebido'),
-      supabase.from('corridas_empresa').select('id, created_at, cliente_nome, origem, destino, data_hora').eq('empresa_id', eid)
+      supabase.from('corridas_empresa').select('id, created_at, cliente_nome, cliente_telefone, tipo_servico, par_id').eq('empresa_id', eid)
         .eq('status', 'confirmada').gte('data_hora', agoraISO),
       supabase.from('corridas_empresa').select('id').eq('empresa_id', eid)
         .is('motorista_id', null).eq('status', 'confirmada').gte('data_hora', agoraISO),
       supabase.from('corridas_empresa')
-        .select('id, origem, destino, data_hora, created_at, valor, status, cliente_nome, motoristas_empresa(nome), retorno_data, retorno_horario, retorno_origem, retorno_destino')
+        .select('id, origem, destino, data_hora, created_at, valor, status, cliente_nome, cliente_telefone, tipo_servico, par_id, motoristas_empresa(nome), retorno_data, retorno_horario, retorno_origem, retorno_destino')
         .eq('empresa_id', eid).gte('data_hora', agoraISO)
-        .order('data_hora').limit(5),
+        .not('status', 'in', '(cancelada,recusada)')
+        .order('data_hora').limit(12),
       supabase.from('despesas_empresa').select('valor').eq('empresa_id', eid).eq('tipo', 'receita')
         .gte('data', inicioMes).lte('data', fimMes),
+      // Viagens marcadas que ainda não terminaram: mesma lista "A receber de
+      // viagens ainda não concluídas" do Financeiro (Júnior, 2026-12-25: com
+      // tudo por acontecer, o painel mostrava R$ 0 nos dois cartões).
+      supabase.from('corridas_empresa').select('valor, valor_recebido, status, status_pagamento').eq('empresa_id', eid)
+        .in('status', ['confirmada', 'em_andamento']),
+      supabase.from('corridas_empresa').select('valor').eq('empresa_id', eid)
+        .in('status', ['confirmada', 'em_andamento', 'concluida'])
+        .gte('data_hora', `${inicioMes}T00:00:00`).lte('data_hora', `${fimMes}T23:59:59`),
     ])
 
+    setAReceberProximas(emAberto(aFazer ?? []).reduce((s, c) => s + Number(c.valor) - jaPago(c), 0))
+    setAgendadoMes((doMes ?? []).reduce((s, c) => s + (Number(c.valor) || 0), 0))
     setCorridasHoje(contarContratos(cHoje ?? []))
     setMotoristasAtivos(mAtivos?.length ?? 0)
     const totalRecManualMes = recManualMes?.reduce((s, r) => s + (Number(r.valor) || 0), 0) ?? 0
@@ -268,11 +260,12 @@ export default function EmpresaPage() {
       const hoje = format(agora, 'yyyy-MM-dd')
       const [{ data: corrData }, { data: despData }] = await Promise.all([
         supabase.from('corridas_empresa').select('data_hora, valor, valor_repasse_motorista, valor_repasse_motorista2')
-          .eq('empresa_id', eid).neq('status', 'cancelada')
+          .eq('empresa_id', eid).in('status', ['confirmada', 'em_andamento', 'concluida'])
           .gte('data_hora', `${ha7}T00:00:00`).lte('data_hora', `${hoje}T23:59:59`),
-        supabase.from('despesas_empresa').select('data, valor')
+        supabase.from('despesas_empresa').select('data, valor, tipo')
           .eq('empresa_id', eid).gte('data', ha7).lte('data', hoje),
       ])
+      const lancado = somador(despData)
       const pontos: DiaSemanaRF[] = []
       for (let i = 6; i >= 0; i--) {
         const d = subDays(agora, i)
@@ -280,9 +273,9 @@ export default function EmpresaPage() {
         const raw = format(d, 'EEE', { locale: ptBR })
         const label = raw.charAt(0).toUpperCase() + raw.slice(1, 3)
         const corrDia = (corrData ?? []).filter(r => r.data_hora.slice(0, 10) === dStr)
-        const receita = corrDia.reduce((s, r) => s + Number(r.valor), 0)
+        const receita = corrDia.reduce((s, r) => s + Number(r.valor), 0) + lancado('receita', d => d === dStr)
         const repasse = corrDia.reduce((s, r) => s + repasseTotal(r), 0)
-        const despesa = (despData ?? []).filter(d => d.data === dStr).reduce((s, d) => s + Number(d.valor), 0)
+        const despesa = lancado('despesa', d => d === dStr)
         pontos.push({ data: dStr, receita, despesa, repasse, label })
       }
       setGraficoTransfer(pontos)
@@ -292,11 +285,12 @@ export default function EmpresaPage() {
       const fim = format(endOfMonth(agora), 'yyyy-MM-dd')
       const [{ data: corrData }, { data: despData }] = await Promise.all([
         supabase.from('corridas_empresa').select('data_hora, valor, valor_repasse_motorista, valor_repasse_motorista2')
-          .eq('empresa_id', eid).neq('status', 'cancelada')
+          .eq('empresa_id', eid).in('status', ['confirmada', 'em_andamento', 'concluida'])
           .gte('data_hora', `${ini}T00:00:00`).lte('data_hora', `${fim}T23:59:59`),
-        supabase.from('despesas_empresa').select('data, valor')
+        supabase.from('despesas_empresa').select('data, valor, tipo')
           .eq('empresa_id', eid).gte('data', ini).lte('data', fim),
       ])
+      const lancado = somador(despData)
       const totalDias = endOfMonth(agora).getDate()
       const semanasConf = [
         { label: 'Sem 1', ini: 1,  fim: 7  },
@@ -308,9 +302,9 @@ export default function EmpresaPage() {
       const pontos: DiaSemanaRF[] = semanasConf.map(s => {
         const inRange = (dateStr: string) => { const day = +dateStr.slice(8, 10); return day >= s.ini && day <= s.fim }
         const corrSem = (corrData ?? []).filter(r => inRange(r.data_hora.slice(0, 10)))
-        const receita = corrSem.reduce((sum, r) => sum + Number(r.valor), 0)
+        const receita = corrSem.reduce((sum, r) => sum + Number(r.valor), 0) + lancado('receita', inRange)
         const repasse = corrSem.reduce((sum, r) => sum + repasseTotal(r), 0)
-        const despesa = (despData ?? []).filter(d => inRange(d.data)).reduce((sum, d) => sum + Number(d.valor), 0)
+        const despesa = lancado('despesa', inRange)
         return { data: s.label, receita, despesa, repasse, label: s.label }
       })
       setGraficoTransfer(pontos)
@@ -320,18 +314,19 @@ export default function EmpresaPage() {
       const fimAno   = `${anoAtual}-12-31`
       const [{ data: corrData }, { data: despData }] = await Promise.all([
         supabase.from('corridas_empresa').select('data_hora, valor, valor_repasse_motorista, valor_repasse_motorista2')
-          .eq('empresa_id', eid).neq('status', 'cancelada')
+          .eq('empresa_id', eid).in('status', ['confirmada', 'em_andamento', 'concluida'])
           .gte('data_hora', `${inicioAno}T00:00:00`).lte('data_hora', `${fimAno}T23:59:59`),
-        supabase.from('despesas_empresa').select('data, valor')
+        supabase.from('despesas_empresa').select('data, valor, tipo')
           .eq('empresa_id', eid).gte('data', inicioAno).lte('data', fimAno),
       ])
+      const lancado = somador(despData)
       const mesesLabel = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
       const pontos: DiaSemanaRF[] = mesesLabel.map((label, idx) => {
         const prefix = `${anoAtual}-${String(idx + 1).padStart(2, '0')}`
         const corrMes = (corrData ?? []).filter(r => r.data_hora.startsWith(prefix))
-        const receita = corrMes.reduce((s, r) => s + Number(r.valor), 0)
+        const receita = corrMes.reduce((s, r) => s + Number(r.valor), 0) + lancado('receita', d => d.startsWith(prefix))
         const repasse = corrMes.reduce((s, r) => s + repasseTotal(r), 0)
-        const despesa = (despData ?? []).filter(d => d.data.startsWith(prefix)).reduce((s, d) => s + Number(d.valor), 0)
+        const despesa = lancado('despesa', d => d.startsWith(prefix))
         return { data: prefix, receita, despesa, repasse, label }
       })
       setGraficoTransfer(pontos)
@@ -398,15 +393,17 @@ export default function EmpresaPage() {
           <CardMetrica label="Motoristas ativos" valor={motoristasAtivos} emoji="🚗" cor="#0F6E56" />
           <CardMetrica
             label="Receita do mês"
-            valor={`R$ ${receitaMes.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`}
+            valor={semCentavos(receitaMes)}
             emoji="💰"
             cor="#1D9E75"
+            detalhe={['Já recebido', `Na agenda: ${semCentavos(agendadoMes)}`]}
           />
           <CardMetrica
             label="A receber"
-            valor={`R$ ${aReceberMes.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`}
+            valor={semCentavos(aReceberMes + aReceberProximas)}
             emoji="🕐"
             cor="#1D4ED8"
+            detalhe={[`Já feitas: ${semCentavos(aReceberMes)}`, `A fazer: ${semCentavos(aReceberProximas)}`]}
           />
         </div>
 
@@ -457,7 +454,7 @@ export default function EmpresaPage() {
             </div>
           ) : (
             <div className="flex flex-col gap-2">
-              {agruparProximas(proximas).map(grupo => {
+              {agruparProximas(proximas).slice(0, 5).map(grupo => {
                 if (grupo.tipo === 'simples') {
                   const c = grupo.corrida
                   const cor = STATUS_COR[c.status] ?? STATUS_COR.confirmada
@@ -485,7 +482,7 @@ export default function EmpresaPage() {
                           {temVolta ? (
                             <>
                               <p className="text-sm font-semibold text-gray-800 truncate">↗ {trajeto(c.origem, c.destino)}</p>
-                              <p className="text-sm font-semibold text-gray-800 truncate">↙ {c.retorno_origem || c.destino} → {c.retorno_destino || c.origem}</p>
+                              <p className="text-sm font-semibold text-gray-800 truncate">↙ {trajeto(c.retorno_origem || c.destino, c.retorno_destino || c.origem)}</p>
                             </>
                           ) : (
                             <p className="text-sm font-semibold text-gray-800 truncate">
@@ -493,7 +490,7 @@ export default function EmpresaPage() {
                             </p>
                           )}
                           <p className="text-xs text-gray-400 mt-0.5">
-                            {temVolta
+                            <span className="font-semibold text-gray-500">{rotuloTipoServico(c.tipo_servico) || 'Transfer'}</span> · {temVolta
                               ? <>Ida {c.data_hora.slice(8, 10)}/{c.data_hora.slice(5, 7)} {horaIda}{dataVolta && ` · Volta ${dataVolta}${horaVolta ? ` ${horaVolta}` : ''}`}</>
                               : <>{c.data_hora.slice(8, 10)}/{c.data_hora.slice(5, 7)} às {horaIda}</>
                             }
@@ -524,7 +521,7 @@ export default function EmpresaPage() {
                 const valorTotal = Number(ida.valor) + Number(volta.valor)
                 const motoristaNome = (ida.motoristas_empresa as any)?.nome ?? (volta.motoristas_empresa as any)?.nome ?? null
                 return (
-                  <div key={`${ida.id}-${volta.id}`} className="bg-white rounded-2xl px-4 py-3 border border-gray-100"
+                  <Link key={`${ida.id}-${volta.id}`} href={`/empresa/agendamentos/fretamentos?ficha=${ida.id}`} className="block bg-white rounded-2xl px-4 py-3 border border-gray-100"
                     style={{ boxShadow: '0 1px 4px rgba(0,0,0,0.04)' }}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
@@ -538,7 +535,7 @@ export default function EmpresaPage() {
                           </span>
                         </div>
                         <p className="text-xs text-gray-400 mt-0.5">
-                          {(() => {
+                          <span className="font-semibold text-gray-500">{rotuloTipoServico(ida.tipo_servico) || 'Transfer'}</span> · {(() => {
                             const dataIda = `${ida.data_hora.slice(8, 10)}/${ida.data_hora.slice(5, 7)}`
                             const dataVolta = `${volta.data_hora.slice(8, 10)}/${volta.data_hora.slice(5, 7)}`
                             const horaIda = ida.data_hora.slice(11, 16)
@@ -567,7 +564,7 @@ export default function EmpresaPage() {
                         )}
                       </div>
                     </div>
-                  </div>
+                  </Link>
                 )
               })}
             </div>
@@ -682,7 +679,7 @@ export default function EmpresaPage() {
                 <div className="text-center">
                   <p className="text-[10px] text-gray-400 mb-0.5">Lucro</p>
                   <p className="text-xs font-bold" style={{ color: lucroTransfer >= 0 ? '#0F6E56' : '#E24B4A' }}>
-                    R$ {Math.abs(lucroTransfer).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                    {lucroTransfer < 0 ? '-' : ''}R$ {Math.abs(lucroTransfer).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                   </p>
                 </div>
               </div>
@@ -724,16 +721,20 @@ export default function EmpresaPage() {
   )
 }
 
+const semCentavos = (n: number) => `R$ ${n.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
+
 function CardMetrica({
   label,
   valor,
   emoji,
   cor,
+  detalhe,
 }: {
   label: string
   valor: number | string
   emoji: string
   cor: string
+  detalhe?: string[]
 }) {
   return (
     <div className="bg-white rounded-2xl p-4 border border-gray-100"
@@ -745,6 +746,11 @@ function CardMetrica({
       <p className="text-2xl font-bold leading-none" style={{ color: cor }}>
         {valor}
       </p>
+      {detalhe && (
+        <div className="mt-2 text-xs leading-snug text-gray-500">
+          {detalhe.map(d => <p key={d}>{d}</p>)}
+        </div>
+      )}
     </div>
   )
 }

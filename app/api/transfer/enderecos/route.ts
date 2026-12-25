@@ -1,3 +1,4 @@
+import { ehPorTempo } from '@/lib/tipo-servico'
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
 import { JANELA_PEDIDO_MS } from '@/lib/pedido-recente'
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
     // Vem do banco, e nao de quem chamou: so entra endereco de pedido real.
     const { data: pedido, error: erroPedido } = await supabase
       .from('corridas_empresa')
-      .select('origem, destino')
+      .select('origem, destino, tipo_servico')
       .eq('empresa_id', empresa_id)
       .eq('cliente_telefone', tel)
       .gte('created_at', new Date(Date.now() - JANELA_PEDIDO_MS).toISOString())
@@ -46,7 +47,8 @@ export async function POST(req: NextRequest) {
     if (erroPedido) throw erroPedido
     if (!pedido) return NextResponse.json({ ok: false })
 
-    const enderecos = Array.from(new Set([pedido.origem, pedido.destino].map(e => (e || '').trim()).filter(Boolean)))
+    // Em Diária e Disposição a origem é o nome do serviço, não um endereço.
+    const enderecos = Array.from(new Set([ehPorTempo(pedido.tipo_servico) ? '' : pedido.origem, pedido.destino].map(e => (e || '').trim()).filter(Boolean)))
     for (const endereco of enderecos) {
       const { data: existentes } = await supabase
         .from('enderecos_clientes')

@@ -28,6 +28,22 @@ export function trajeto(origem?: string | null, destino?: string | null, separad
   return [origem, destino].map(t => (t || '').trim()).filter(Boolean).join(separador) || '—'
 }
 
+/**
+ * Rota salva que é um serviço por tempo ("Diária de 12 horas em Cuiabá"): o nome
+ * fica em `origem` e não há destino. Antes o destino era obrigatório e havia quem
+ * repetisse o nome nos dois campos, então texto repetido também conta.
+ */
+export function rotaEhServico(r: { origem?: string | null; destino?: string | null } | null | undefined): boolean {
+  if (!r) return false
+  const origem = (r.origem || '').trim().toLowerCase(), destino = (r.destino || '').trim().toLowerCase()
+  return !!origem && (!destino || destino === origem)
+}
+
+/** Nome da rota nas listas: "Origem → Destino" ou só o nome do serviço. */
+export function nomeDaRota(r: { origem?: string | null; destino?: string | null }): string {
+  return trajeto(r.origem, rotaEhServico(r) ? '' : r.destino)
+}
+
 // Viagem (Júnior, 2026-12-24) é o Transfer com outro nome: origem, destino,
 // ida e volta, paradas, KM e hora parada. Usar isto no lugar de === 'transfer'.
 export function ehTransferOuViagem(tipo: string | null | undefined): boolean {
