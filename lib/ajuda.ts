@@ -224,11 +224,12 @@ export const DUVIDAS: Duvida[] = [
   {
     id: 'ida-volta', tema: 'corridas', so: 'transfer',
     pergunta: 'Como faço uma corrida de ida e volta?',
-    busca: 'retorno duas viagens',
+    busca: 'retorno duas viagens valor unico total dividido',
     passos: [
       'Ao criar o atendimento, ligue a opção "Ida e volta?".',
       'Preencha a data e o horário do retorno.',
       'Se a volta tiver outro motorista, escolha em "Motorista da volta".',
+      'No tipo "Viagem", digite um valor só, da viagem inteira. Nos outros tipos, há um valor para a ida e outro para a volta.',
       'O sistema cria os dois atendimentos, ligados um ao outro.',
     ],
     dica: 'Dá para cancelar só a ida ou só a volta, sem mexer na outra.',

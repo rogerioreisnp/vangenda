@@ -384,7 +384,7 @@ export default function FinanceiroPage() {
     setCorridas((corr as any) ?? [])
     setCorridasVinculo((vinculo as any) ?? [])
     setCorridasRecebidasPeriodo((recebidas as any) ?? [])
-    setCorridasAReceberTotal((aReceber as any) ?? [])
+    setCorridasAReceberTotal(((aReceber as any[]) ?? []).filter(c => Number(c.valor) > 0))
     setCorridasProximas(emAberto((proximas as any) ?? []) as CorridaFin[])
     const todosLancamentos = (desp as Despesa[]) ?? []
     setDespesas(todosLancamentos.filter(d => d.tipo !== 'receita'))
@@ -523,7 +523,9 @@ export default function FinanceiroPage() {
     }
     return true
   }
-  const corridasRecebidasFiltradas = corridasRecebidasPeriodo.filter(c => passaFiltroRec(c.motorista_id, c.cliente_nome, c.cliente_id))
+  // Volta de Viagem não tem preço próprio: fica fora da lista, mas o repasse
+  // dela continua no lucro (totalRepasseMotoristas usa a lista inteira).
+  const corridasRecebidasFiltradas = corridasRecebidasPeriodo.filter(c => Number(c.valor) > 0 && passaFiltroRec(c.motorista_id, c.cliente_nome, c.cliente_id))
   // "A receber" na ordem em que cada um deve ser pago: a previsao de
   // recebimento (faturado) ou, sem previsao, a data do proprio atendimento
   // (Pix/dinheiro vence no dia do servico). Vencidas ficam no topo. Pedido

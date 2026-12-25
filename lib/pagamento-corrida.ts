@@ -47,3 +47,11 @@ export function dividirPago(valores: (number | string | null)[], pago: number): 
     return parte / 100
   })
 }
+
+/**
+ * Viagem de ida e volta tem um preço só (Júnior, 2026-12-24): fica inteiro na
+ * ida, e a linha da volta existe só para data, motorista, KM e repasse.
+ */
+export function voltaSemPreco(c: { tipo_servico?: string | null; valor: number | string | null } | null | undefined): boolean {
+  return !!c && c.tipo_servico === 'viagem' && !(Number(c.valor) > 0)
+}

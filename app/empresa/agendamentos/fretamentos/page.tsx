@@ -1,7 +1,7 @@
 'use client'
 import { fotosDoVeiculo, nomeVeiculo, type VeiculoFrota } from '@/lib/fotos-veiculo'
 import FotosVeiculo from '@/components/FotosVeiculo'
-import { dividirPago, jaPago, pagamentoJunto, reais, seloPagamento } from '@/lib/pagamento-corrida'
+import { dividirPago, jaPago, pagamentoJunto, reais, seloPagamento, voltaSemPreco } from '@/lib/pagamento-corrida'
 import { repasseTotal, visaoDoSegundo } from '@/lib/segundo-motorista'
 import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
 import CampoValor from '@/components/CampoValor'
@@ -1033,6 +1033,15 @@ export default function AgendamentosPage() {
     return v
   }
 
+  // Volta de Viagem não tem preço, mas segue o pagamento da ida: é por ele que
+  // o Financeiro desconta o repasse dela do lucro.
+  async function acompanharPagamento(id: string, patch: Partial<Corrida>) {
+    const { error } = await supabase.from('corridas_empresa').update(patch).eq('id', id)
+    if (error) { alert('O pagamento foi salvo, mas deu erro ao atualizar a volta: ' + error.message); return }
+    setCorridas(prev => prev.map(x => x.id === id ? { ...x, ...patch } : x))
+    setVoltaDaFicha(prev => prev && prev.id === id ? { ...prev, ...patch } : prev)
+  }
+
   async function confirmarBaixaPagamento() {
     if (!baixaPagamentoAberta) return
     const valor = lerValor(baixaPagamentoValor)
@@ -1064,6 +1073,9 @@ export default function AgendamentosPage() {
         patchVolta = null
       }
     }
+
+    const semPreco = voltaDaFicha && voltaDaFicha.id !== baixaPagamentoAberta.id && voltaSemPreco(voltaDaFicha) ? voltaDaFicha : null
+    if (semPreco) await acompanharPagamento(semPreco.id, { ...patch, valor_recebido: 0 })
 
     // Marca os reembolsos pendentes do cliente nos atendimentos que estao
     // sendo baixados agora. Reembolso com `reembolsado_em` preenchido entra
@@ -1105,6 +1117,7 @@ export default function AgendamentosPage() {
     setCorridas(prev => prev.map(x => x.id === c.id ? { ...x, ...patch } : x))
     setCorridaFicha(prev => prev && prev.id === c.id ? { ...prev, ...patch } : prev)
     setVoltaDaFicha(prev => prev && prev.id === c.id ? { ...prev, ...patch } : prev)
+    if (voltaDaFicha && voltaDaFicha.id !== c.id && voltaSemPreco(voltaDaFicha)) await acompanharPagamento(voltaDaFicha.id, patch)
   }
   const [mensagemConfirmacaoTransfer, setMensagemConfirmacaoTransfer] = useState<string | null>(null)
   // Empresa como o Alexandre (ASF, Curitiba): 90%+ dos solicitantes SÃO o
@@ -1572,6 +1585,14 @@ export default function AgendamentosPage() {
     }
   }
 
+  // Viagem de ida e volta: um valor só, da viagem inteira. O link público
+  // (uma linha com retorno_*) já tinha um campo só e não entra aqui.
+  const parNoForm = form.ida_volta && (!corridaEditando || !!voltaIdEditando)
+  const valorUnico = parNoForm && form.tipo_servico === 'viagem'
+  const precoVoltaForm = valorUnico ? '0' : form.preco_volta
+  // Base do % do motorista por trecho: metade do valor da viagem para cada um.
+  const precoDoTrecho = () => (lerValor(form.preco) || 0) / (valorUnico ? 2 : 1)
+
   // O que o cliente já pagou, somando ida e volta quando o pagamento vale para
   // as duas (é assim que o campo aparece no formulário).
   function recebidoNoForm(ida: Corrida, volta: Corrida | null | undefined): string {
@@ -1582,13 +1603,13 @@ export default function AgendamentosPage() {
   // `volta` só vem quando o valor recebido vale para os dois trechos.
   function totaisDoForm(): { ida: number; volta: number | null } {
     const soma = (preco: number, extra: number | undefined) => Math.round((preco + (extra || 0)) * 100) / 100
-    const ida = lerValor(form.preco), precoVolta = lerValor(form.preco_volta)
-    if (!corridaEditando) return { ida, volta: form.ida_volta ? (form.preco_volta.trim() ? precoVolta : ida) : null }
+    const ida = lerValor(form.preco), precoVolta = lerValor(precoVoltaForm)
+    if (!corridaEditando) return { ida, volta: form.ida_volta ? (precoVoltaForm.trim() ? precoVolta : ida) : null }
     const v = voltaIdEditando ? corridas.find(x => x.id === voltaIdEditando) : null
     return {
       ida: soma(ida, corridaEditando.excedentes?.aplicado?.total),
       volta: !v || !pagamentoJunto(corridaEditando, v) ? null
-        : form.preco_volta.trim() ? soma(precoVolta, v.excedentes?.aplicado?.total) : Number(v.valor) || 0,
+        : precoVoltaForm.trim() ? soma(precoVolta, v.excedentes?.aplicado?.total) : Number(v.valor) || 0,
     }
   }
 
@@ -1642,6 +1663,12 @@ export default function AgendamentosPage() {
     const baseRepasseVolta = volta && volta.valor_repasse_motorista != null ? r2(Number(volta.valor_repasse_motorista) - (excVolta?.repasse || 0)) : null
     const cond = c.excedentes?.condicoes
     const num = (n: number | null | undefined) => (n != null ? String(n) : '')
+    // Viagem gravada com o valor dividido entre ida e volta: junta tudo.
+    const juntar = c.tipo_servico === 'viagem' && volta && Number(volta.valor) > 0
+      && volta.status !== 'cancelada' && volta.status !== 'recusada' ? volta : null
+    const pagoJunto = juntar ? r2(jaPago(c) + jaPago(juntar)) : 0
+    const statusJunto = !juntar ? null : pagoJunto <= 0 ? 'a_receber'
+      : pagoJunto >= r2(Number(c.valor) + Number(juntar.valor)) ? 'recebido' : 'parcial'
     setCorridaEditando(c)
     setVoltaIdEditando(voltaId ?? null)
     setDuplicandoDe(null)
@@ -1696,11 +1723,11 @@ export default function AgendamentosPage() {
         municipio_retorno_desembarque: p.municipio_retorno_desembarque || '', cep_retorno_desembarque: p.cep_retorno_desembarque || '', referencia_retorno_desembarque: p.referencia_retorno_desembarque || '',
       })),
       forma_pagamento: c.forma_pagamento || 'a_definir',
-      status_pagamento: c.status_pagamento || (c.status === 'concluida' ? 'recebido' : 'a_receber'),
-      valor_recebido: recebidoNoForm(c, volta),
+      status_pagamento: statusJunto ?? (c.status_pagamento || (c.status === 'concluida' ? 'recebido' : 'a_receber')),
+      valor_recebido: juntar ? paraCampo(pagoJunto || null) : recebidoNoForm(c, volta),
       data_pagamento: c.data_pagamento || '',
       data_prevista_pagamento: c.data_prevista_pagamento || '',
-      preco: paraCampo(baseValor),
+      preco: paraCampo(juntar ? r2(baseValor + (baseValorVolta || 0)) : baseValor),
       valor_repasse_motorista: paraCampo(baseRepasse != null ? Math.max(0, baseRepasse) : null),
       pagador_repasse: (c.pagador_repasse === 'cliente' ? 'cliente' : 'empresa') as 'empresa' | 'cliente',
       // Repasse da volta sempre com o valor gravado nela. Antes ficava em
@@ -1876,7 +1903,7 @@ export default function AgendamentosPage() {
       setErro('O 2º motorista precisa ser diferente do primeiro'); return
     }
     for (const [nome, texto] of [
-      ['Valor da volta', form.ida_volta ? form.preco_volta : ''],
+      ['Valor da volta', form.ida_volta ? precoVoltaForm : ''],
       ['Valor de repasse', form.valor_repasse_motorista], ['Valor de repasse da volta', form.valor_repasse_volta],
       ...(usa2 ? [['Valor do 2º motorista', form.valor_repasse2], ['Valor do 2º motorista na volta', form.valor_repasse2_volta]] : []),
       ['Valor da hora extra', form.exc_valor_hora_extra], ['Valor do km excedente', form.exc_valor_km], ['Valor da hora parada', form.exc_valor_hora_parada],
@@ -2201,7 +2228,7 @@ export default function AgendamentosPage() {
       // + os campos especificos da volta (origem, destino, data, hora, valor,
       // observacoes) quando o usuario editar eles no formulario.
       if (voltaIdEditando) {
-        const precoVoltaNum = lerValor(form.preco_volta)
+        const precoVoltaNum = lerValor(precoVoltaForm)
         // Motorista da volta: campo proprio no form; em branco = mesmo da ida.
         // Antes a edicao SEMPRE sobrescrevia com o motorista da ida — par com
         // motoristas diferentes ficava com um so apos o save (cliente do
@@ -2264,7 +2291,7 @@ export default function AgendamentosPage() {
         if (form.data_retorno && form.horario_retorno) {
           updateVolta.data_hora = `${form.data_retorno}T${form.horario_retorno}:00`
         }
-        if (!isNaN(precoVoltaNum) && form.preco_volta.trim() !== '') {
+        if (!isNaN(precoVoltaNum) && precoVoltaForm.trim() !== '') {
           updateVolta.valor = precoVoltaNum
         }
         updateVolta.observacoes = form.observacoes_volta.trim() || null
@@ -2304,6 +2331,14 @@ export default function AgendamentosPage() {
             updateVolta.valor_recebido = 0
             updateVolta.data_pagamento = null
           }
+        }
+
+        // Valor único: a volta acompanha o pagamento da viagem inteira. O
+        // status dela importa porque o lucro desconta o repasse das recebidas.
+        if (valorUnico && !aplicadoVolta) {
+          updateVolta.status_pagamento = form.status_pagamento
+          updateVolta.valor_recebido = 0
+          updateVolta.data_pagamento = dataPagamento
         }
 
         // KM da volta independentes da ida. Só grava se cliente digitou
@@ -2366,7 +2401,7 @@ export default function AgendamentosPage() {
       ]
 
       if (criaPar) {
-        const precoVolta = lerValor(form.preco_volta)
+        const precoVolta = lerValor(precoVoltaForm)
         // Motorista da volta na criacao: em branco = mesmo da ida; preenchido
         // = motorista proprio da volta. Veiculo-padrao segue o motorista de
         // cada ponta.
@@ -4058,7 +4093,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 origem: voltaDaFicha.origem,
                 destino: voltaDaFicha.destino,
                 data_hora: voltaDaFicha.data_hora,
-                valor: Number(voltaDaFicha.valor) || 0,
+                valor: voltaSemPreco(voltaDaFicha) ? null : Number(voltaDaFicha.valor) || 0,
                 motorista: motoristaDoc(voltaDaFicha),
                 excedentes: (voltaDaFicha.excedentes?.aplicado?.itens || []).map(i => ({ descricao: i.descricao, total: i.total })),
               } : null,
@@ -4627,7 +4662,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               )}
               {Number(corridaFicha.valor) > 0 && (
                 <p className="text-sm font-semibold" style={{ color: '#0F6E56' }}>
-                  R$ {Number(corridaFicha.valor).toFixed(2).replace('.', ',')}
+                  R$ {Number(corridaFicha.valor).toFixed(2).replace('.', ',')}{voltaSemPreco(voltaDaFicha) ? ' · ida e volta' : ''}
                 </p>
               )}
               {/* Bloco de repasse/gastos/lucro — aparece quando ha repasse OU
@@ -4681,12 +4716,14 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                         </span>
                       </div>
                     ))}
-                    <div className="flex justify-between text-xs font-semibold mt-1 pt-1" style={{ borderTop: '1px dashed #D9DCE3' }}>
-                      <span style={{ color: '#0F6E56' }}>Lucro real</span>
-                      <span style={{ color: '#0F6E56' }}>
-                        R$ {lucro.toFixed(2).replace('.', ',')}
-                      </span>
-                    </div>
+                    {!voltaSemPreco(voltaDaFicha) && (
+                      <div className="flex justify-between text-xs font-semibold mt-1 pt-1" style={{ borderTop: '1px dashed #D9DCE3' }}>
+                        <span style={{ color: '#0F6E56' }}>Lucro real</span>
+                        <span style={{ color: '#0F6E56' }}>
+                          R$ {lucro.toFixed(2).replace('.', ',')}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )
               })()}
@@ -4918,12 +4955,14 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                           </span>
                         </div>
                       ))}
-                      <div className="flex justify-between text-xs font-semibold mt-1 pt-1" style={{ borderTop: '1px dashed #D9DCE3' }}>
-                        <span style={{ color: '#0F6E56' }}>Lucro real (volta)</span>
-                        <span style={{ color: '#0F6E56' }}>
-                          R$ {lucroV.toFixed(2).replace('.', ',')}
-                        </span>
-                      </div>
+                      {!voltaSemPreco(voltaDaFicha) && (
+                        <div className="flex justify-between text-xs font-semibold mt-1 pt-1" style={{ borderTop: '1px dashed #D9DCE3' }}>
+                          <span style={{ color: '#0F6E56' }}>Lucro real (volta)</span>
+                          <span style={{ color: '#0F6E56' }}>
+                            R$ {lucroV.toFixed(2).replace('.', ',')}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )
                 })()}
@@ -5008,13 +5047,13 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   <p className="text-xs font-semibold uppercase tracking-wide mb-1.5" style={{ color: '#166534' }}>
                     💰 Lucro total do atendimento
                   </p>
-                  {lucroIda != null && (
+                  {lucroIda != null && !voltaSemPreco(voltaDaFicha) && (
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-600">Lucro ida</span>
                       <span className="text-gray-800">R$ {lucroIda.toFixed(2).replace('.', ',')}</span>
                     </div>
                   )}
-                  {lucroVolta != null && (
+                  {lucroVolta != null && !voltaSemPreco(voltaDaFicha) && (
                     <div className="flex justify-between text-sm mt-0.5">
                       <span className="text-gray-600">Lucro volta</span>
                       <span className="text-gray-800">R$ {lucroVolta.toFixed(2).replace('.', ',')}</span>
@@ -5936,6 +5975,16 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                       valor_repasse_volta: '', valor_repasse2_volta: '',
                     }
                   }
+                  // Viagem tem um valor só e os outros tipos têm dois: soma ou
+                  // reparte ao trocar, para o total não mudar sozinho.
+                  const era = f.tipo_servico === 'viagem', vira = tipo === 'viagem', valorAtual = lerValor(f.preco)
+                  if (parNoForm && era !== vira && valorAtual > 0) {
+                    const metade = Math.round(valorAtual * 50) / 100
+                    const daVolta = f.preco_volta.trim() ? lerValor(f.preco_volta) || 0 : valorAtual
+                    return vira
+                      ? { ...f, tipo_servico: tipo, preco: paraCampo(Math.round((valorAtual + daVolta) * 100) / 100) }
+                      : { ...f, tipo_servico: tipo, preco: paraCampo(Math.round((valorAtual - metade) * 100) / 100), preco_volta: paraCampo(metade) }
+                  }
                   return { ...f, tipo_servico: tipo }
                 })}
                 className="campo-input">
@@ -5969,7 +6018,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 onChange={e => {
                   const id = e.target.value
                   const mot = motoristasOpcoes.find(m => m.id === id)
-                  const valorNum = (lerValor(form.preco) || 0)
+                  const valorNum = precoDoTrecho()
                   // Auto-calcula repasse respeitando o MODO do motorista:
                   //   - percentual: valor da corrida * percentual / 100 (auto)
                   //   - valor_fixo (= "valor combinado"): NAO auto-preenche. Gestor
@@ -5989,7 +6038,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   }
                   // Volta com preco proprio diferente da ida: o % tambem vale
                   // sobre o preco da volta. Preco igual fica em branco (= ida).
-                  const valorVoltaNum = (lerValor(form.preco_volta) || 0)
+                  const valorVoltaNum = valorUnico ? valorNum : (lerValor(form.preco_volta) || 0)
                   if (!form.valor_repasse_volta && mot && form.ida_volta && modo === 'percentual'
                     && mot.percentual_repasse && valorVoltaNum > 0 && valorVoltaNum !== valorNum) {
                     repasseVoltaAuto = paraCampo(valorVoltaNum * mot.percentual_repasse / 100)
@@ -6050,8 +6099,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                     // (nao sobrescreve o que o gestor ja digitou).
                     let repasseVoltaAuto = form.valor_repasse_volta
                     const modo = mot ? (mot.modo_repasse ?? (mot.percentual_repasse ? 'percentual' : null)) : null
-                    const valorVoltaNum = (lerValor(form.preco_volta) || 0)
-                    const valorIdaNum = (lerValor(form.preco) || 0)
+                    const valorVoltaNum = valorUnico ? 0 : (lerValor(form.preco_volta) || 0)
+                    const valorIdaNum = precoDoTrecho()
                     const valorBase = valorVoltaNum > 0 ? valorVoltaNum : valorIdaNum
                     if (!form.valor_repasse_volta && mot && modo === 'percentual'
                       && mot.percentual_repasse && valorBase > 0) {
@@ -6174,7 +6223,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                       onChange={e => {
                         const id = e.target.value
                         const pct = motoristasOpcoes.find(m => m.id === id)
-                        const valor = lerValor(form.preco) || 0
+                        const valor = precoDoTrecho()
                         const auto = pct?.percentual_repasse && (pct.modo_repasse ?? 'percentual') === 'percentual' && valor > 0
                           ? paraCampo(valor * pct.percentual_repasse / 100) : ''
                         setForm(f => ({ ...f, motorista2_id: id, valor_repasse2: f.valor_repasse2 || auto }))
@@ -6217,7 +6266,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               const ehDiaria = ehServicoDispose(form.tipo_servico)
               const algumPreenchido = [form.exc_franquia_horas, form.exc_franquia_km, form.exc_valor_hora_extra, form.exc_valor_km,
                 form.exc_tolerancia_min, form.exc_valor_hora_parada, form.exc_pct_repasse].some(v => v.trim())
-              const precoNum = lerValor(form.preco)
+              const precoNum = precoDoTrecho()
               const repasseNum = lerValor(form.valor_repasse_motorista)
               const pctBase = precoNum > 0 && repasseNum > 0 ? Math.round((repasseNum / precoNum) * 100) : null
               const campo = (label: string, chave: keyof FormCorrida, placeholder: string) => (
@@ -7291,7 +7340,11 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 valor da ida — o gestor não via a volta e ficava com a
                 impressão de que o valor 'subia' após salvar (na verdade o
                 card da lista mostra a soma ida+volta). */}
-            {form.ida_volta && (!corridaEditando || voltaIdEditando) ? (() => {
+            {valorUnico ? (
+              <Campo label="Valor da viagem, ida e volta (R$) *">
+                <CampoValor value={form.preco} onChange={v => setForm(f => ({ ...f, preco: v }))} />
+              </Campo>
+            ) : parNoForm ? (() => {
               const vI = lerValor(form.preco)
               const vV = lerValor(form.preco_volta)
               const total = !isNaN(vI) && !isNaN(vV) ? vI + vV : null
@@ -7378,7 +7431,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               const falta = t.ida + (t.volta ?? 0) - lerValor(form.valor_recebido)
               return (
                 <div className="flex flex-col gap-2">
-                  <Campo label={t.volta != null ? 'Quanto o cliente já pagou, somando ida e volta (R$)' : 'Quanto o cliente já pagou (R$)'}>
+                  <Campo label={t.volta != null && !valorUnico ? 'Quanto o cliente já pagou, somando ida e volta (R$)' : 'Quanto o cliente já pagou (R$)'}>
                     <CampoValor value={form.valor_recebido} onChange={v => setForm(f => ({ ...f, valor_recebido: v }))} />
                   </Campo>
                   {falta > 0 && (
