@@ -7,6 +7,7 @@ import { agoraNominal } from '@/lib/data-hora'
 import { agendarLembrete } from '@/lib/lembrete-tela'
 import PercentuaisLucro from '@/components/PercentuaisLucro'
 import ListaFrases from './ListaFrases'
+import { FORMAS_PAGAMENTO, alternarForma, formasAceitas, textoFormas } from '@/lib/formas-pagamento'
 
 type Empresa = {
   id: string
@@ -45,6 +46,8 @@ type Empresa = {
   banco_tipo_conta: string | null
   banco_titular_nome: string | null
   banco_titular_documento: string | null
+  // Formas aceitas, impressas no voucher (null = nunca escolheu; ver lib/formas-pagamento)
+  formas_pagamento: string[] | null
   // Minutos de antecedencia do lembrete pre-atendimento (0 = desativado)
   minutos_antes_lembrete: number | null
   // Horas apos o atendimento pra alertar pagamento Pix/Dinheiro/Cartao ainda
@@ -106,7 +109,7 @@ export default function ConfiguracoesEmpresaPage() {
 
     const { data: emp } = await supabase
       .from('empresas')
-      .select('id, nome, telefone, tipo_operacao, periodo, status, cnpj, email_comercial, cidade, estado, qtd_veiculos, descricao, chave_pix, tipo_chave_pix, instagram, whatsapp_comercial, cor_destaque, logo_url, trial_fim, slug, transfer_numero_inicio, mensagem_confirmacao, mensagem_confirmacao_transfer, endereco_rua, endereco_numero, endereco_bairro, endereco_cep, inscricao_estadual, site, banco_nome, banco_agencia, banco_conta, banco_tipo_conta, banco_titular_nome, banco_titular_documento, minutos_antes_lembrete, horas_apos_atendimento_cobranca, preencher_passageiro_automatico, msg_motorista_avisos, msg_motorista_final, msg_motorista_rodape')
+      .select('id, nome, telefone, tipo_operacao, periodo, status, cnpj, email_comercial, cidade, estado, qtd_veiculos, descricao, chave_pix, tipo_chave_pix, instagram, whatsapp_comercial, cor_destaque, logo_url, trial_fim, slug, transfer_numero_inicio, mensagem_confirmacao, mensagem_confirmacao_transfer, endereco_rua, endereco_numero, endereco_bairro, endereco_cep, inscricao_estadual, site, banco_nome, banco_agencia, banco_conta, banco_tipo_conta, banco_titular_nome, banco_titular_documento, formas_pagamento, minutos_antes_lembrete, horas_apos_atendimento_cobranca, preencher_passageiro_automatico, msg_motorista_avisos, msg_motorista_final, msg_motorista_rodape')
       .eq('id', gestor.empresa_id)
       .single()
 
@@ -194,6 +197,7 @@ export default function ConfiguracoesEmpresaPage() {
         banco_tipo_conta:       empresa.banco_tipo_conta               || null,
         banco_titular_nome:     empresa.banco_titular_nome?.trim()     || null,
         banco_titular_documento: empresa.banco_titular_documento?.trim() || null,
+        formas_pagamento: empresa.formas_pagamento ?? null,
         minutos_antes_lembrete: empresa.minutos_antes_lembrete ?? 60,
         horas_apos_atendimento_cobranca: empresa.horas_apos_atendimento_cobranca ?? 24,
         preencher_passageiro_automatico: empresa.preencher_passageiro_automatico ?? false,
@@ -443,6 +447,37 @@ export default function ConfiguracoesEmpresaPage() {
             </Campo>
           </div>
         </Secao>
+
+        {empresa && empresa.tipo_operacao !== 'rota_fixa' && (
+          <Secao titulo="💳 Formas de pagamento que você aceita">
+            <p className="text-xs text-gray-500 mb-3">
+              Marque só as que você aceita. São elas que aparecem no voucher do seu cliente.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {FORMAS_PAGAMENTO.map(f => {
+                const marcada = formasAceitas(empresa.formas_pagamento).includes(f.id)
+                return (
+                  <label key={f.id}
+                    className="flex items-center gap-2 px-3 py-2.5 rounded-xl border text-sm cursor-pointer"
+                    style={marcada
+                      ? { background: '#E1F5EE', borderColor: '#0F6E56', color: '#0F6E56' }
+                      : { background: '#fff', borderColor: '#e5e7eb', color: '#555' }}>
+                    <input type="checkbox" checked={marcada}
+                      onChange={() => setEmpresa(emp => emp ? { ...emp, formas_pagamento: alternarForma(emp.formas_pagamento, f.id) } : emp)} />
+                    {f.rotulo}
+                  </label>
+                )
+              })}
+            </div>
+            <p className="text-xs mt-3 leading-relaxed" style={{ color: '#6B7280' }}>
+              {textoFormas(empresa.formas_pagamento)
+                ? <>No voucher vai sair: <b>{textoFormas(empresa.formas_pagamento)}</b></>
+                : 'Nenhuma marcada: o voucher sai sem a parte de pagamento.'}
+              {' '}A chave Pix só aparece com o Pix marcado, e os dados do banco só com a transferência marcada.
+              Depois, toque em &quot;Salvar alterações&quot; no fim da página.
+            </p>
+          </Secao>
+        )}
 
         <Secao titulo="🏦 Dados bancários (opcional)">
           <p className="text-xs text-gray-400 mb-3">

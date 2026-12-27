@@ -9,6 +9,7 @@
 import { trajeto } from '@/lib/tipo-servico'
 import { Document, Page, View, Text, Image, StyleSheet } from '@react-pdf/renderer'
 import { valorPorExtenso } from '@/lib/valor-por-extenso'
+import { blocoPagamento } from '@/lib/formas-pagamento'
 import type { VoucherEmpresa, VoucherCliente } from './VoucherPDF'
 
 export type LinhaConsolidado = {
@@ -165,6 +166,7 @@ export function ReciboConsolidadoPDF({ empresa, cliente, periodo, linhas, reembo
   const total = totalAtendimentos + totalReembolsos
   const dataEmissao = new Date().toLocaleDateString('pt-BR')
   const dataPgto = data_pagamento ? fmtData(data_pagamento) : dataEmissao
+  const pagamento = blocoPagamento(empresa)
   const endEmpresa = [empresa.endereco_rua, empresa.endereco_numero].filter(Boolean).join(', ')
   const cidUF = [empresa.cidade, empresa.estado].filter(Boolean).join('/')
 
@@ -344,11 +346,11 @@ export function ReciboConsolidadoPDF({ empresa, cliente, periodo, linhas, reembo
 
         {/* Pagamento — formas disponiveis. No recibo nao faz sentido (ja foi
             pago), so aparece em relatorio e nota de servico. */}
-        {modo !== 'recibo_pago' && (empresa.chave_pix || empresa.banco_nome) && (
+        {modo !== 'recibo_pago' && (pagamento.pix || pagamento.banco) && (
           <>
             <View style={s.faixa}><Text style={s.faixaTitulo}>Formas de pagamento</Text></View>
             <View style={s.bloco2col}>
-              {empresa.chave_pix && (
+              {pagamento.pix && (
                 <View style={s.coluna}>
                   <Text style={s.label}>PIX</Text>
                   <Text style={s.valor}>{empresa.chave_pix}</Text>
@@ -357,7 +359,7 @@ export function ReciboConsolidadoPDF({ empresa, cliente, periodo, linhas, reembo
                   )}
                 </View>
               )}
-              {empresa.banco_nome && (
+              {pagamento.banco && (
                 <View style={s.coluna}>
                   <Text style={s.label}>Dados bancários</Text>
                   <Text style={s.valor}>{empresa.banco_nome}</Text>

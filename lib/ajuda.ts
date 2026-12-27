@@ -701,6 +701,18 @@ export const DUVIDAS: Duvida[] = [
     link: { href: '/empresa/configuracoes', texto: 'Ir para Configurações' },
   },
   {
+    id: 'formas-pagamento', tema: 'conta', so: 'transfer',
+    pergunta: 'Como escolho as formas de pagamento que saem no voucher?',
+    busca: 'boleto tirar remover pix cartao dinheiro transferencia faturado aceita',
+    passos: [
+      'Toque em "Config." no menu de baixo.',
+      'Em "Formas de pagamento que você aceita", marque só as que você aceita.',
+      'Toque em "Salvar alterações" no fim da página.',
+    ],
+    dica: 'Vale para os próximos vouchers que você gerar. Os que já foram enviados não mudam.',
+    link: { href: '/empresa/configuracoes', texto: 'Ir para Configurações' },
+  },
+  {
     id: 'lembrete', tema: 'conta',
     pergunta: 'Como o motorista recebe um lembrete antes da corrida?',
     busca: 'antecedencia avisar horas antes notificacao esquecer',
@@ -725,7 +737,7 @@ const POR_TELA: [string, string[]][] = [
   ['/empresa/motoristas', ['cadastrar-motorista', 'motorista-sem-acesso', 'cadastrar-veiculos', 'instalar-motorista', 'senha-motorista', 'repasse-cadastro', 'motorista-saiu']],
   ['/empresa/financeiro', ['marcar-recebido', 'despesa-transfer', 'pagar-repasse', 'lancar-rf', 'fiado', 'fechamento']],
   ['/empresa/rotas', ['criar-rota-fixa', 'porta-a-porta', 'sem-rota-dia', 'criar-rota-transfer', 'meu-link']],
-  ['/empresa/configuracoes', ['meu-link', 'logo', 'mensagem-whatsapp', 'lembrete', 'planos']],
+  ['/empresa/configuracoes', ['meu-link', 'logo', 'formas-pagamento', 'mensagem-whatsapp', 'planos', 'lembrete']],
   ['/empresa/clientes', ['cliente-cadastro', 'fechamento', 'nova-corrida']],
   ['/empresa/relatorios', ['fechamento', 'recibo', 'voucher']],
 ]

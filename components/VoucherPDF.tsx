@@ -20,6 +20,7 @@ import { ehPorTempo } from '@/lib/tipo-servico'
  */
 import { Document, Page, View, Text, Image, StyleSheet } from '@react-pdf/renderer'
 import { normalizarParadas, enderecoDaParada, tituloParada } from '@/lib/paradas-atendimento'
+import { blocoPagamento } from '@/lib/formas-pagamento'
 
 export type VoucherEmpresa = {
   nome: string
@@ -46,6 +47,7 @@ export type VoucherEmpresa = {
   banco_tipo_conta?: string | null
   banco_titular_nome?: string | null
   banco_titular_documento?: string | null
+  formas_pagamento?: string[] | null
 }
 
 export type VoucherCliente = {
@@ -201,6 +203,7 @@ function tipoServicoLabel(t?: string | null): string {
 
 export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher', paraMotorista = false }: VoucherProps) {
   const ehNota = modo === 'nota_servico'
+  const pagamento = blocoPagamento(empresa)
   const dataViagem = fmtData(atendimento.data_hora)
   const horaViagem = fmtHora(atendimento.data_hora)
   const dataEmissao = new Date().toLocaleDateString('pt-BR')
@@ -508,17 +511,17 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher', pa
         )}
 
         {/* Pagamento */}
-        {!paraMotorista && (empresa.chave_pix || empresa.banco_nome) && (
+        {!paraMotorista && pagamento.mostrar && (
           <>
             <View style={s.faixa}><Text style={s.faixaTitulo}>Pagamento</Text></View>
             <View style={s.bloco2col}>
-              <View style={s.coluna}>
-                <Text style={s.label}>Meios de pagamento</Text>
-                <Text style={s.valor}>
-                  Boleto, transferência bancária, dinheiro, cartão de crédito, cartão de débito ou pix.
-                </Text>
-              </View>
-              {empresa.chave_pix && (
+              {pagamento.texto !== '' && (
+                <View style={s.coluna}>
+                  <Text style={s.label}>Meios de pagamento</Text>
+                  <Text style={s.valor}>{pagamento.texto}</Text>
+                </View>
+              )}
+              {pagamento.pix && (
                 <View style={s.coluna}>
                   <Text style={s.label}>PIX</Text>
                   <Text style={s.valor}>{empresa.chave_pix}</Text>
@@ -531,7 +534,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher', pa
               )}
             </View>
 
-            {empresa.banco_nome && (
+            {pagamento.banco && (
               <View style={{ marginTop: 4 }}>
                 <Text style={s.label}>Dados bancários</Text>
                 <Text style={s.valor}>Banco: {empresa.banco_nome}</Text>

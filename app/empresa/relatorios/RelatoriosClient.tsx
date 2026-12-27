@@ -118,7 +118,7 @@ export default function RelatoriosPage() {
 
     const [{ data: emp }, { data: cls }] = await Promise.all([
       supabase.from('empresas')
-        .select('nome, descricao, cnpj, inscricao_estadual, logo_url, telefone, email_comercial, whatsapp_comercial, instagram, site, endereco_rua, endereco_numero, endereco_bairro, endereco_cep, cidade, estado, chave_pix, tipo_chave_pix, banco_nome, banco_agencia, banco_conta, banco_tipo_conta, banco_titular_nome, banco_titular_documento')
+        .select('nome, descricao, cnpj, inscricao_estadual, logo_url, telefone, email_comercial, whatsapp_comercial, instagram, site, endereco_rua, endereco_numero, endereco_bairro, endereco_cep, cidade, estado, chave_pix, tipo_chave_pix, banco_nome, banco_agencia, banco_conta, banco_tipo_conta, banco_titular_nome, banco_titular_documento, formas_pagamento')
         .eq('id', gestor.empresa_id).single(),
       supabase.from('clientes_empresa').select('*').eq('empresa_id', gestor.empresa_id).eq('ativo', true).order('atualizado_em', { ascending: false }),
     ])
