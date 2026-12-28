@@ -46,6 +46,28 @@ type Agendamento = {
   _source?: 'corrida_empresa'
 }
 
+// Reservas feitas pelo link público (corridas_empresa). O endereço precisa vir
+// junto: quem pede para ser buscado em casa informa a rua no link.
+const COLS_CORRIDA = 'id, rota_id, origem, destino, data_hora, cliente_nome, cliente_telefone, valor, status, forma_pagamento, modalidade_embarque, tipo_servico, horario_rota_id, rua, numero, bairro, municipio, cep, referencia, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, quantidade_bagagem'
+
+function enderecoDaCorrida(c: any) {
+  return {
+    rua: c.rua ?? undefined,
+    numero: c.numero ?? undefined,
+    bairro: c.bairro ?? undefined,
+    municipio: c.municipio ?? undefined,
+    cep: c.cep ?? undefined,
+    referencia: c.referencia ?? undefined,
+    rua_desembarque: c.rua_desembarque ?? undefined,
+    numero_desembarque: c.numero_desembarque ?? undefined,
+    bairro_desembarque: c.bairro_desembarque ?? undefined,
+    municipio_desembarque: c.municipio_desembarque ?? undefined,
+    cep_desembarque: c.cep_desembarque ?? undefined,
+    referencia_desembarque: c.referencia_desembarque ?? undefined,
+    quantidade_bagagem: c.quantidade_bagagem ?? null,
+  }
+}
+
 // Etiqueta curta do serviço contratado — o motorista precisa saber, olhando
 // o card, se busca/deixa o passageiro em casa (Alexandre/Recife 2026-08-04).
 const MODALIDADE_LABEL: Record<string, string> = {
@@ -165,7 +187,7 @@ export default function AgendaPage() {
       let corrData: any[] = []
       if (empresaId) {
         let cq = supabase.from('corridas_empresa')
-          .select('id, rota_id, origem, destino, data_hora, cliente_nome, cliente_telefone, valor, status, forma_pagamento, modalidade_embarque, tipo_servico, horario_rota_id')
+          .select(COLS_CORRIDA)
           .eq('empresa_id', empresaId)
           .gte('data_hora', `${inicio}T00:00:00`)
           .lte('data_hora', `${fim}T23:59:59`)
@@ -198,6 +220,7 @@ export default function AgendaPage() {
           forma_pagamento: c.forma_pagamento ?? undefined,
         modalidade_embarque: c.modalidade_embarque ?? null,
           pre_reserva: c.tipo_servico === 'pre_reserva',
+          ...enderecoDaCorrida(c),
           _source: 'corrida_empresa' as const,
         })
         return acc
@@ -239,7 +262,7 @@ export default function AgendaPage() {
     let corrDataMot: any[] = []
     if (empresaCtx?.motEmpresaId && empresaCtx.empresaId) {
       let cq = supabase.from('corridas_empresa')
-        .select('id, rota_id, origem, destino, data_hora, cliente_nome, cliente_telefone, valor, status, forma_pagamento, modalidade_embarque, tipo_servico, horario_rota_id')
+        .select(COLS_CORRIDA)
         .eq('empresa_id', empresaCtx.empresaId)
         .gte('data_hora', `${inicio}T00:00:00`)
         .lte('data_hora', `${fim}T23:59:59`)
@@ -270,6 +293,7 @@ export default function AgendaPage() {
         forma_pagamento: c.forma_pagamento ?? undefined,
         modalidade_embarque: c.modalidade_embarque ?? null,
           pre_reserva: c.tipo_servico === 'pre_reserva',
+        ...enderecoDaCorrida(c),
         _source: 'corrida_empresa' as const,
       })
       return acc
@@ -335,7 +359,7 @@ export default function AgendaPage() {
     let corrData: any[] = []
     if (empresaId) {
       let cq = supabase.from('corridas_empresa')
-        .select('id, rota_id, origem, destino, data_hora, cliente_nome, cliente_telefone, valor, status, forma_pagamento, modalidade_embarque, tipo_servico, horario_rota_id')
+        .select(COLS_CORRIDA)
         .eq('empresa_id', empresaId)
         .gte('data_hora', `${inicio}T00:00:00`)
         .lte('data_hora', `${fim}T23:59:59`)
@@ -367,6 +391,7 @@ export default function AgendaPage() {
         forma_pagamento: c.forma_pagamento ?? undefined,
         modalidade_embarque: c.modalidade_embarque ?? null,
           pre_reserva: c.tipo_servico === 'pre_reserva',
+        ...enderecoDaCorrida(c),
         _source: 'corrida_empresa' as const,
       })
       return acc
@@ -1082,7 +1107,7 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
   const dataFmt = format(new Date(p.data_viagem + 'T00:00:00'), "EEEE, dd 'de' MMMM", { locale: ptBR })
   const turnoLabel = p.turno === 'ida' ? `Ida (${horarioIda}h)` : `Volta (${horarioVolta}h)`
   const formaLabel: Record<string, string> = {
-    dinheiro: 'Dinheiro', pix: 'Pix', cartao: 'Cartão', pendente: 'A cobrar', fiado: 'Fiado'
+    dinheiro: 'Dinheiro', pix: 'Pix', cartao: 'Cartão', pendente: 'A cobrar', fiado: 'Fiado', a_definir: 'A definir'
   }
   const temEndereco = p.rua || p.numero || p.bairro || p.municipio || p.cep || p.referencia
   const temEnderecoDesembarque = p.rua_desembarque || p.numero_desembarque || p.bairro_desembarque || p.municipio_desembarque || p.cep_desembarque || p.referencia_desembarque
@@ -1229,6 +1254,19 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
         destino: formEdit.parada_destino,
         valor: valorEdit,
         forma_pagamento: formEdit.forma_pagamento,
+        rua: formEdit.rua || null,
+        numero: formEdit.numero || null,
+        bairro: formEdit.bairro || null,
+        municipio: formEdit.municipio || null,
+        cep: formEdit.cep || null,
+        referencia: formEdit.referencia || null,
+        rua_desembarque: formEdit.rua_desembarque || null,
+        numero_desembarque: formEdit.numero_desembarque || null,
+        bairro_desembarque: formEdit.bairro_desembarque || null,
+        municipio_desembarque: formEdit.municipio_desembarque || null,
+        cep_desembarque: formEdit.cep_desembarque || null,
+        referencia_desembarque: formEdit.referencia_desembarque || null,
+        quantidade_bagagem: formEdit.quantidade_bagagem || 0,
       }).eq('id', p.id)
     } else {
       await supabase.from('agendamentos').update({
@@ -2156,7 +2194,7 @@ function FormAgendamento({ data, rotas, empresaCtx, rotasEmpresa, onFechar, onSa
             </button>
           </div>
           {temControleVagas && vagasDisponiveis > 0 && (
-            <p className="text-xs text-gray-400 mt-1 text-center">{vagasDisponiveis} vaga{vagasDisponiveis !== 1 ? 's' : ''} disponível{vagasDisponiveis !== 1 ? 'is' : ''} ({vagasOcupadas}/{capacidade})</p>
+            <p className="text-xs text-gray-400 mt-1 text-center">{vagasDisponiveis} vaga{vagasDisponiveis !== 1 ? 's' : ''} {vagasDisponiveis !== 1 ? 'disponíveis' : 'disponível'} ({vagasOcupadas}/{capacidade})</p>
           )}
           {temControleVagas && vagasDisponiveis === 0 && (
             <p className="text-xs text-red-500 mt-1 text-center">Turno completo ({vagasOcupadas}/{capacidade}) — nenhuma vaga disponível</p>

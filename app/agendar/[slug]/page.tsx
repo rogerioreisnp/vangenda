@@ -654,7 +654,7 @@ export default function AgendarPage({ params }: { params: { slug: string } }) {
                     <div style={{ background: '#FCEBEB', borderColor: '#F5BCBC' }}
                       className="border rounded-xl px-4 py-3">
                       <p className="text-xs font-semibold" style={{ color: '#A32D2D' }}>
-                        ⚠️ Só há {vagasDisponiveis} vaga{vagasDisponiveis !== 1 ? 's' : ''} disponível{vagasDisponiveis !== 1 ? 'is' : ''} na {form.turno === 'ida' ? 'ida' : 'volta'} deste dia.
+                        ⚠️ Só há {vagasDisponiveis} vaga{vagasDisponiveis !== 1 ? 's' : ''} {vagasDisponiveis !== 1 ? 'disponíveis' : 'disponível'} na {form.turno === 'ida' ? 'ida' : 'volta'} deste dia.
                       </p>
                     </div>
                   )}

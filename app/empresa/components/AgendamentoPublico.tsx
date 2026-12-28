@@ -516,7 +516,7 @@ export default function AgendamentoPublico({
         return
       }
       if (form.quantidade_passageiros > vagasDisponiveis) {
-        setErro(`Só há ${vagasDisponiveis} vaga${vagasDisponiveis !== 1 ? 's' : ''} disponível${vagasDisponiveis !== 1 ? 'is' : ''} neste horário.`)
+        setErro(`Só há ${vagasDisponiveis} vaga${vagasDisponiveis !== 1 ? 's' : ''} ${vagasDisponiveis !== 1 ? 'disponíveis' : 'disponível'} neste horário.`)
         return
       }
     }
@@ -1243,7 +1243,7 @@ export default function AgendamentoPublico({
                     <p className="text-sm font-semibold" style={{ color: '#A32D2D' }}>🚫 Sem vagas disponíveis neste horário</p>
                   ) : (
                     <p className="text-sm font-medium" style={{ color: '#085041' }}>
-                      ✅ {vagasDisponiveis} vaga{vagasDisponiveis !== 1 ? 's' : ''} disponível{vagasDisponiveis !== 1 ? 'is' : ''}
+                      ✅ {vagasDisponiveis} vaga{vagasDisponiveis !== 1 ? 's' : ''} {vagasDisponiveis !== 1 ? 'disponíveis' : 'disponível'}
                     </p>
                   )}
                 </div>
@@ -1937,7 +1937,7 @@ export default function AgendamentoPublico({
                 : empresa.tipo_operacao === 'rota_fixa' && vagasDisponiveis === 0
                 ? '🚫 Sem vagas neste horário'
                 : empresa.tipo_operacao === 'rota_fixa' && vagasDisponiveis !== null && form.quantidade_passageiros > vagasDisponiveis
-                ? `🚫 Só ${vagasDisponiveis} vaga${vagasDisponiveis !== 1 ? 's' : ''} disponível`
+                ? `🚫 Só ${vagasDisponiveis} vaga${vagasDisponiveis !== 1 ? 's disponíveis' : ' disponível'}`
                 : empresa.tipo_operacao !== 'rota_fixa'
                 ? '✓ Enviar solicitação'
                 : '✓ Confirmar agendamento'}
