@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { lerValor, paraCampo } from '@/lib/valor'
 import CampoValor from '@/components/CampoValor'
 import { agendarLembrete, apagarCorridaDoBanco } from '@/lib/lembrete-tela'
+import { carregarRotaESaidas, conferirMudanca, saidaAtual, seguraAGrade, type SaidaRota, type VinculoCorrida } from '@/lib/mudar-saida'
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, startOfWeek, endOfWeek, isSameDay, isSameMonth, addMonths, subMonths, subDays } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import Link from 'next/link'
@@ -43,15 +44,18 @@ type Agendamento = {
   // lugar — o gestor precisa ligar e fechar. Marcado na tela pra ninguém
   // contar com ele como reserva.
   pre_reserva?: boolean
+  vinculo?: VinculoCorrida
   _source?: 'corrida_empresa'
 }
 
 // Reservas feitas pelo link público (corridas_empresa). O endereço precisa vir
 // junto: quem pede para ser buscado em casa informa a rua no link.
-const COLS_CORRIDA = 'id, rota_id, origem, destino, data_hora, cliente_nome, cliente_telefone, valor, status, forma_pagamento, modalidade_embarque, tipo_servico, horario_rota_id, rua, numero, bairro, municipio, cep, referencia, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, quantidade_bagagem'
+const COLS_CORRIDA = 'id, rota_id, origem, destino, data_hora, cliente_nome, cliente_telefone, valor, status, forma_pagamento, modalidade_embarque, tipo_servico, horario_rota_id, rua, numero, bairro, municipio, cep, referencia, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, quantidade_bagagem, ordem'
 
-function enderecoDaCorrida(c: any) {
+function detalhesDaCorrida(c: any) {
   return {
+    ordem: c.ordem ?? null,
+    vinculo: { rota_id: c.rota_id ?? null, horario_rota_id: c.horario_rota_id ?? null, tipo_servico: c.tipo_servico ?? null, hora: c.data_hora.slice(11, 16) } as VinculoCorrida,
     rua: c.rua ?? undefined,
     numero: c.numero ?? undefined,
     bairro: c.bairro ?? undefined,
@@ -220,7 +224,7 @@ export default function AgendaPage() {
           forma_pagamento: c.forma_pagamento ?? undefined,
         modalidade_embarque: c.modalidade_embarque ?? null,
           pre_reserva: c.tipo_servico === 'pre_reserva',
-          ...enderecoDaCorrida(c),
+          ...detalhesDaCorrida(c),
           _source: 'corrida_empresa' as const,
         })
         return acc
@@ -293,7 +297,7 @@ export default function AgendaPage() {
         forma_pagamento: c.forma_pagamento ?? undefined,
         modalidade_embarque: c.modalidade_embarque ?? null,
           pre_reserva: c.tipo_servico === 'pre_reserva',
-        ...enderecoDaCorrida(c),
+        ...detalhesDaCorrida(c),
         _source: 'corrida_empresa' as const,
       })
       return acc
@@ -391,7 +395,7 @@ export default function AgendaPage() {
         forma_pagamento: c.forma_pagamento ?? undefined,
         modalidade_embarque: c.modalidade_embarque ?? null,
           pre_reserva: c.tipo_servico === 'pre_reserva',
-        ...enderecoDaCorrida(c),
+        ...detalhesDaCorrida(c),
         _source: 'corrida_empresa' as const,
       })
       return acc
@@ -936,9 +940,21 @@ function BlocoTurno({ turno, horario, passageiros, onAtualizar, onVerDetalhe }: 
   const sub = lista.reduce((s, a) => s + a.valor, 0)
 
   async function salvarOrdem(novaLista: Agendamento[]) {
-    await Promise.all(novaLista.map((a, i) =>
-      supabase.from('agendamentos').update({ ordem: i }).eq('id', a.id)
-    ))
+    // Quem veio pelo link fica em outra tabela. Lá o banco pode recusar sem
+    // devolver erro (motorista não altera reserva que não é dele): por isso o
+    // select, que mostra se alguma linha mudou.
+    const falhas = await Promise.all(novaLista.map(async (a, i) => {
+      if (a._source !== 'corrida_empresa') {
+        const { error } = await supabase.from('agendamentos').update({ ordem: i }).eq('id', a.id)
+        return !!error
+      }
+      const { data, error } = await supabase.from('corridas_empresa').update({ ordem: i }).eq('id', a.id).select('id')
+      return !!error || !data?.length
+    }))
+    const semSalvar = novaLista.filter((_, i) => falhas[i])
+    if (semSalvar.length > 0) {
+      alert(`A nova ordem não foi salva para: ${semSalvar.map(a => a.nome_passageiro).join(', ')}. Peça ao gestor para arrumar a ordem ou tente de novo.`)
+    }
   }
 
   function reordenar(de: number, para: number) {
@@ -1105,7 +1121,9 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
   horarioIda: string, horarioVolta: string
 }) {
   const dataFmt = format(new Date(p.data_viagem + 'T00:00:00'), "EEEE, dd 'de' MMMM", { locale: ptBR })
-  const turnoLabel = p.turno === 'ida' ? `Ida (${horarioIda}h)` : `Volta (${horarioVolta}h)`
+  // Quem veio pelo link tem o horário da própria saída, que pode não ser o
+  // horário principal da rota.
+  const turnoLabel = p.turno === 'ida' ? `Ida (${p.vinculo?.hora || horarioIda}h)` : `Volta (${p.vinculo?.hora || horarioVolta}h)`
   const formaLabel: Record<string, string> = {
     dinheiro: 'Dinheiro', pix: 'Pix', cartao: 'Cartão', pendente: 'A cobrar', fiado: 'Fiado', a_definir: 'A definir'
   }
@@ -1173,7 +1191,8 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
 
   async function confirmar() {
     if (p._source === 'corrida_empresa') {
-      await supabase.from('corridas_empresa').update({ status: 'confirmada' }).eq('id', p.id)
+      const { data, error } = await supabase.from('corridas_empresa').update({ status: 'confirmada' }).eq('id', p.id).select('id')
+      if (error || !data?.length) { alert('Não foi possível confirmar. Tente de novo ou peça ao gestor da empresa.'); return }
     } else {
       await supabase.from('agendamentos').update({ status: 'confirmado' }).eq('id', p.id)
     }
@@ -1183,7 +1202,8 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
   async function cancelar() {
     if (!confirm('Cancelar este agendamento?')) return
     if (p._source === 'corrida_empresa') {
-      await supabase.from('corridas_empresa').update({ status: 'cancelada' }).eq('id', p.id)
+      const { data, error } = await supabase.from('corridas_empresa').update({ status: 'cancelada' }).eq('id', p.id).select('id')
+      if (error || !data?.length) { alert('Não foi possível cancelar. Tente de novo ou peça ao gestor da empresa.'); return }
       agendarLembrete(p.id)
     } else {
       await supabase.from('agendamentos').update({ status: 'cancelado' }).eq('id', p.id)
@@ -1241,13 +1261,57 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
     quantidade_bagagem: p.quantidade_bagagem || 0,
   })
   const [salvandoEdit, setSalvandoEdit] = useState(false)
+  const [erroEdit, setErroEdit] = useState('')
+  const [saidasEdit, setSaidasEdit] = useState<SaidaRota[]>([])
+  const [saidaEdit, setSaidaEdit] = useState(p.vinculo?.horario_rota_id || '')
+  const saidasDoTurno = saidasEdit.filter(s => s.sentido === formEdit.turno)
+
+  // Trocar ida por volta costuma inverter o trajeto, mas nem sempre (às vezes é
+  // só corrigir o turno). Por isso é um botão, e não automático.
+  function inverterTrajeto() {
+    setFormEdit(f => ({
+      ...f,
+      parada_origem: f.parada_destino, parada_destino: f.parada_origem,
+      rua: f.rua_desembarque, rua_desembarque: f.rua,
+      numero: f.numero_desembarque, numero_desembarque: f.numero,
+      bairro: f.bairro_desembarque, bairro_desembarque: f.bairro,
+      municipio: f.municipio_desembarque, municipio_desembarque: f.municipio,
+      cep: f.cep_desembarque, cep_desembarque: f.cep,
+      referencia: f.referencia_desembarque, referencia_desembarque: f.referencia,
+    }))
+  }
+
+  async function abrirEdicao() {
+    setErroEdit('')
+    setEditando(true)
+    if (!p.vinculo?.rota_id || !seguraAGrade(p.vinculo.tipo_servico)) return
+    const dados = await carregarRotaESaidas(p.vinculo.rota_id)
+    if (!dados) return
+    setSaidasEdit(dados.saidas)
+    setSaidaEdit(saidaAtual(p.vinculo, p.turno, dados.saidas))
+  }
 
   async function salvarEdicao() {
     const valorEdit = lerValor(formEdit.valor)
     if (isNaN(valorEdit)) { alert('Confira o valor da passagem. Exemplo: 1.200,00'); return }
     setSalvandoEdit(true)
+    setErroEdit('')
+    const parar = (msg: string) => { setErroEdit(msg); setSalvandoEdit(false) }
     if (p._source === 'corrida_empresa') {
-      await supabase.from('corridas_empresa').update({
+      // Só mexe em data e saída quando o gestor mudou uma delas: corrigir o
+      // telefone de alguém numa van cheia não pode esbarrar na lotação.
+      const saidaAntes = p.vinculo ? saidaAtual(p.vinculo, p.turno, saidasEdit) : ''
+      const mudouSaida = formEdit.data_viagem !== p.data_viagem || formEdit.turno !== p.turno
+        || (saidasDoTurno.some(s => s.id === saidaEdit) && saidaEdit !== saidaAntes)
+      let quando = {}
+      if (mudouSaida && p.vinculo) {
+        const res = await conferirMudanca(p.vinculo, formEdit.data_viagem, formEdit.turno, saidaEdit, p.turno)
+        if ('erro' in res) { parar(res.erro); return }
+        // A posição na fila era do outro dia/horário: entra no fim da nova.
+        quando = { ...res, ordem: null }
+      }
+      const { data: gravou, error } = await supabase.from('corridas_empresa').update({
+        ...quando,
         cliente_nome: formEdit.nome_passageiro,
         cliente_telefone: formEdit.telefone_passageiro || null,
         origem: formEdit.parada_origem,
@@ -1267,9 +1331,12 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
         cep_desembarque: formEdit.cep_desembarque || null,
         referencia_desembarque: formEdit.referencia_desembarque || null,
         quantidade_bagagem: formEdit.quantidade_bagagem || 0,
-      }).eq('id', p.id)
+      }).eq('id', p.id).select('id')
+      if (error) { parar('Não foi possível salvar: ' + error.message); return }
+      if (!gravou?.length) { parar('Não foi salvo. Você não tem permissão para alterar este passageiro. Peça ao gestor da empresa.'); return }
+      if (mudouSaida) agendarLembrete(p.id)
     } else {
-      await supabase.from('agendamentos').update({
+      const { error } = await supabase.from('agendamentos').update({
         nome_passageiro: formEdit.nome_passageiro,
         telefone_passageiro: formEdit.telefone_passageiro || null,
         data_viagem: formEdit.data_viagem,
@@ -1292,6 +1359,7 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
         referencia_desembarque: formEdit.referencia_desembarque || null,
         quantidade_bagagem: formEdit.quantidade_bagagem || 0,
       }).eq('id', p.id)
+      if (error) { parar('Não foi possível salvar: ' + error.message); return }
     }
     setSalvandoEdit(false)
     setEditando(false)
@@ -1427,7 +1495,7 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
               ✓ Confirmar presença
             </button>
           )}
-          <button onClick={() => setEditando(true)}
+          <button onClick={abrirEdicao}
             className="w-full py-3 rounded-xl text-sm font-semibold"
             style={{ background: '#E6F1FB', color: '#185FA5' }}>
             ✏️ Editar agendamento
@@ -1493,6 +1561,25 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
                 ))}
               </div>
             </div>
+            {saidasDoTurno.length > 1 && (
+              <div>
+                <p className="text-xs font-medium text-gray-500 mb-1">Horário da saída</p>
+                <select value={saidasDoTurno.some(s => s.id === saidaEdit) ? saidaEdit : ''} onChange={e => setSaidaEdit(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:border-green-600 bg-white">
+                  <option value="">Escolha o horário...</option>
+                  {saidasDoTurno.map(s => <option key={s.id} value={s.id}>{s.horario}h</option>)}
+                </select>
+              </div>
+            )}
+            {formEdit.turno !== p.turno && (
+              <div>
+                <button type="button" onClick={inverterTrajeto}
+                  className="w-full py-2.5 rounded-xl text-sm font-medium" style={{ background: '#E6F1FB', color: '#185FA5' }}>
+                  ⇄ Inverter embarque e desembarque
+                </button>
+                <p className="text-xs text-gray-500 mt-1">Depois, confira o valor da passagem.</p>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <p className="text-xs font-medium text-gray-500 mb-1">Embarca em</p>
@@ -1513,6 +1600,7 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
               <p className="text-xs font-medium text-gray-500 mb-1">Forma de pagamento</p>
               <select value={formEdit.forma_pagamento} onChange={e => setFormEdit(f => ({ ...f, forma_pagamento: e.target.value }))}
                 className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm outline-none focus:border-green-600 bg-white">
+                {p.forma_pagamento === 'a_definir' && <option value="a_definir">A definir</option>}
                 <option value="dinheiro">Dinheiro</option>
                 <option value="pix">Pix</option>
                 <option value="cartao">Cartão</option>
@@ -1618,6 +1706,11 @@ function DetalhePassageiro({ p, onVoltar, onAtualizar, horarioIda, horarioVolta 
           </div>
 
           <div style={{ padding: '8px 16px 80px', background: 'white', borderTop: '1px solid #e5e7eb' }}>
+            {erroEdit && (
+              <div className="rounded-xl px-4 py-3 mb-2 text-sm border" style={{ background: '#FEF2F2', borderColor: '#FECACA', color: '#B91C1C' }}>
+                ⚠️ {erroEdit}
+              </div>
+            )}
             <button onClick={salvarEdicao} disabled={salvandoEdit}
               className="w-full py-3.5 rounded-xl text-white text-sm font-semibold disabled:opacity-40"
               style={{ background: '#1D9E75' }}>
