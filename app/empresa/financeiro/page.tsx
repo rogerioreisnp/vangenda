@@ -1,6 +1,8 @@
 'use client'
 import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
 import CampoValor from '@/components/CampoValor'
+import { CampoComprovantes, VerComprovantes } from '@/components/ComprovantesDespesa'
+import { apagarComprovantes, enviarComprovantes } from '@/lib/comprovantes'
 import { emAberto, entrouNoPeriodo, filtroEntradas, jaPago, reais } from '@/lib/pagamento-corrida'
 import { trajeto } from '@/lib/tipo-servico'
 import { CATEGORIAS_DESPESA } from '@/lib/custos-corrida'
@@ -65,6 +67,8 @@ type Despesa = {
   // fica NULL ate o Julimar dar baixa no repasse incluindo esta despesa.
   pago_por?: 'empresa' | 'motorista' | null
   motorista_reembolsado_em?: string | null
+  // Caminhos na pasta privada; ver lib/comprovantes.ts.
+  comprovantes?: string[] | null
 }
 
 type Motorista = {
@@ -235,6 +239,10 @@ export default function FinanceiroPage() {
   const [filtroDespForma, setFiltroDespForma]         = useState('')
   const [filtroDespReembolso, setFiltroDespReembolso] = useState<'todas' | 'a_cobrar' | 'reembolsadas'>('todas')
 
+  const [compSalvos, setCompSalvos] = useState<string[]>([])
+  const [compNovos, setCompNovos]   = useState<File[]>([])
+  const [vendoComp, setVendoComp]   = useState<Despesa | null>(null)
+
   useEffect(() => { inicializar() }, [])
   useEffect(() => {
     if (empresaId && tipoOperacao && tipoOperacao !== 'rota_fixa') carregar(empresaId)
@@ -313,7 +321,7 @@ export default function FinanceiroPage() {
         .order('data_hora', { ascending: false }),
       supabase
         .from('despesas_empresa')
-        .select('id, motorista_id, veiculo, categoria, descricao, valor, km_odometro, data, tipo, forma_pagamento, cartao_banco, cartao_final, pix_banco, corrida_id, reembolsavel, reembolsado_em, pago_por, motorista_reembolsado_em')
+        .select('id, motorista_id, veiculo, categoria, descricao, valor, km_odometro, data, tipo, forma_pagamento, cartao_banco, cartao_final, pix_banco, corrida_id, reembolsavel, reembolsado_em, pago_por, motorista_reembolsado_em, comprovantes')
         .eq('empresa_id', eid)
         .gte('data', inicio)
         .lte('data', fim)
@@ -397,6 +405,7 @@ export default function FinanceiroPage() {
       categoria: tipo === 'receita' ? CATEGORIAS_RECEITA[0].valor : 'combustivel',
       data: format(new Date(), 'yyyy-MM-dd'),
     })
+    setCompSalvos([]); setCompNovos([])
     setErro('')
     setModalAberto(true)
   }
@@ -420,6 +429,7 @@ export default function FinanceiroPage() {
       reembolsavel: !!(d as any).reembolsavel,
       pago_por:     (d as any).pago_por === 'motorista' ? 'motorista' : 'empresa',
     })
+    setCompSalvos(d.comprovantes ?? []); setCompNovos([])
     setErro('')
     setModalAberto(true)
   }
@@ -434,7 +444,20 @@ export default function FinanceiroPage() {
     setSalvando(true)
     setErro('')
 
+    let enviados: string[] = []
+    if (form.tipo === 'despesa' && compNovos.length) {
+      try {
+        enviados = await enviarComprovantes(empresaId, compNovos)
+      } catch (e) {
+        setSalvando(false)
+        setErro(`Não foi possível enviar o comprovante (${e instanceof Error ? e.message : 'falha na internet'}). A despesa ainda não foi salva: tente de novo ou remova o arquivo.`)
+        return
+      }
+    }
+    const comprovantes = [...compSalvos, ...enviados]
+
     const payload = {
+      ...(form.tipo === 'despesa' ? { comprovantes: comprovantes.length ? comprovantes : null } : {}),
       empresa_id:   empresaId,
       tipo:         form.tipo,
       categoria:    form.categoria,
@@ -463,14 +486,17 @@ export default function FinanceiroPage() {
       : await supabase.from('despesas_empresa').insert(payload)
 
     setSalvando(false)
-    if (error) { setErro('Erro ao salvar: ' + error.message); return }
+    if (error) { apagarComprovantes(enviados); setErro('Erro ao salvar: ' + error.message); return }
+    // Só depois de salvo é que os removidos saem de vez.
+    apagarComprovantes((editando?.comprovantes ?? []).filter(c => !comprovantes.includes(c)))
     setModalAberto(false)
     carregar(empresaId)
   }
 
   async function excluir(id: string) {
     if (!confirm('Excluir este lançamento?')) return
-    await supabase.from('despesas_empresa').delete().eq('id', id)
+    const { error } = await supabase.from('despesas_empresa').delete().eq('id', id)
+    if (!error) apagarComprovantes(despesas.find(d => d.id === id)?.comprovantes)
     if (empresaId) carregar(empresaId)
   }
 
@@ -1143,6 +1169,12 @@ export default function FinanceiroPage() {
                               </Link>
                             )
                           })()}
+                          {!!d.comprovantes?.length && (
+                            <button onClick={() => setVendoComp(d)} className="text-xs font-semibold underline block mt-0.5"
+                              style={{ color: '#0F6E56' }}>
+                              📎 Ver {d.comprovantes.length === 1 ? 'comprovante' : `${d.comprovantes.length} comprovantes`}
+                            </button>
+                          )}
                           {/* Badge de reembolso: amarelo = a cobrar, verde = paga */}
                           {d.reembolsavel && (
                             <div className="mt-1 flex items-center gap-1.5">
@@ -1315,6 +1347,10 @@ export default function FinanceiroPage() {
         )}
         <div className="h-20" />
       </div>
+
+      {vendoComp && (
+        <VerComprovantes titulo={vendoComp.descricao} caminhos={vendoComp.comprovantes ?? []} onFechar={() => setVendoComp(null)} />
+      )}
 
       {/* Modal nova/editar despesa */}
       {/* z-[60]: acima do menu de baixo (z-50), senão o rodapé com o botão
@@ -1513,6 +1549,10 @@ export default function FinanceiroPage() {
                 className="campo-input" />
             </Campo>
 
+            {form.tipo === 'despesa' && (
+              <CampoComprovantes salvos={compSalvos} novos={compNovos} onSalvos={setCompSalvos} onNovos={setCompNovos} />
+            )}
+
             {erro && (
               <div className="rounded-xl px-4 py-3 text-sm border"
                 style={{ background: '#FEF2F2', borderColor: '#FECACA', color: '#B91C1C' }}>
@@ -1526,7 +1566,7 @@ export default function FinanceiroPage() {
               className="w-full py-3.5 rounded-xl text-white text-sm font-semibold disabled:opacity-40"
               style={{ background: '#1D9E75' }}>
               {salvando
-                ? 'Salvando...'
+                ? (compNovos.length ? 'Enviando...' : 'Salvando...')
                 : editando
                   ? 'Salvar alterações'
                   : (form.tipo === 'receita' ? '✓ Registrar receita' : '✓ Registrar despesa')}

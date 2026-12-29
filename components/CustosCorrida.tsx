@@ -6,6 +6,7 @@ import { lerValor } from '@/lib/valor'
 import { diaLocal } from '@/lib/data-hora'
 import { reais } from '@/lib/pagamento-corrida'
 import CampoValor from '@/components/CampoValor'
+import { apagarComprovantes } from '@/lib/comprovantes'
 import {
   CATEGORIAS_DA_VIAGEM, CATEGORIAS_DESPESA, lerPercentual, mostrarPct, percentuaisDe, rotuloGasto,
   type PercentuaisDaFicha,
@@ -73,8 +74,9 @@ export default function CustosCorrida({ empresaId, trechos, gastos, percentuais,
 
   async function apagar(g: Gasto) {
     if (!confirm(`Apagar ${rotuloGasto(g)} de ${reais(Number(g.valor))}? Ele também sai das Despesas do Financeiro.`)) return
-    const { data: ok, error } = await supabase.from('despesas_empresa').delete().eq('id', g.id).select('id')
+    const { data: ok, error } = await supabase.from('despesas_empresa').delete().eq('id', g.id).select('id, comprovantes')
     if (error || !ok?.length) { alert('Não foi possível apagar. Tente de novo.' + (error ? ` (${error.message})` : '')); return }
+    apagarComprovantes(ok[0].comprovantes)
     onGastos(l => l.filter(x => x.id !== g.id))
   }
 

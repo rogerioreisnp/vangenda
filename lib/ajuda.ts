@@ -604,12 +604,13 @@ export const DUVIDAS: Duvida[] = [
   {
     id: 'despesa-transfer', tema: 'financeiro', so: 'transfer',
     pergunta: 'Como lanço uma despesa?',
-    busca: 'gasto combustivel gasolina pedagio manutencao custo',
+    busca: 'gasto combustivel gasolina pedagio manutencao custo comprovante nota recibo anexar foto pdf arquivo',
     passos: [
       'Toque em "Financeiro" no menu de baixo.',
       'Toque na aba "Despesas" e em "+ Adicionar despesa".',
       'Escolha a categoria, escreva a descrição, o valor e a data.',
-      'Salve no fim da tela.',
+      'Se quiser guardar o comprovante, toque em "Anexar foto ou PDF". É opcional.',
+      'Salve no fim da tela. Depois, para abrir o arquivo, toque em "Ver comprovante" na lista.',
     ],
     dica: 'O gasto é de uma viagem? É mais fácil lançar direto na ficha dela. Se o cliente vai devolver esse gasto, vincule ao atendimento e marque "Reembolsável pelo cliente".',
     link: { href: '/empresa/financeiro?aba=despesas', texto: 'Ir para Despesas' },
