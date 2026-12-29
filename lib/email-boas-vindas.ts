@@ -31,7 +31,7 @@ export function emailBoasVindas(c: NovoCadastro): { assunto: string; html: strin
 }
 
 export function emailAvisoCadastro(c: NovoCadastro): { assunto: string; html: string } {
-  const mensagem = `Olá, ${primeiroNome(c.nomeGestor)}! Aqui é o Rogério, do RotaGenda. Vi que você acabou de cadastrar a ${umaLinha(c.nomeEmpresa)}. Conseguiu entrar no sistema?\n\nPara instalar no celular, siga este passo a passo: ${URL_SISTEMA}/instalar\n\nSe quiser, eu te ajudo a configurar por aqui.`
+  const mensagem = `Olá, ${primeiroNome(c.nomeGestor)}! Tudo bem? Aqui é o Rogério, do RotaGenda. Vi que você acabou de cadastrar a ${umaLinha(c.nomeEmpresa)}. Que bom ter você com a gente!\n\nVou te enviar aqui 4 vídeos curtinhos, para você entender melhor o sistema. Assista na ordem e vá fazendo junto, que fica bem mais fácil.\n\nE já deixe o RotaGenda na tela do seu celular, igual a um aplicativo. O passo a passo está aqui:\n${URL_SISTEMA}/instalar\n\nQualquer coisa, pode me chamar aqui neste WhatsApp. Sou eu mesmo que te atendo. 🤝`
   const whats = `https://wa.me/${formatarTelefoneWhatsApp(c.telefone)}?text=${encodeURIComponent(mensagem)}`
   const linha = (rotulo: string, valor: string) =>
     `<p style="margin:0 0 8px 0;"><strong>${rotulo}:</strong> ${limpo(valor)}</p>`
