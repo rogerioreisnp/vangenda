@@ -702,6 +702,20 @@ export const DUVIDAS: Duvida[] = [
     link: { href: '/empresa/configuracoes', texto: 'Ir para Configurações' },
   },
   {
+    id: 'valor-por-km', tema: 'conta',
+    pergunta: 'Como calculo o valor da corrida por km?',
+    busca: 'quilometro quilometragem distancia preco cobrar calcular tarifa minimo fretamento orcamento',
+    passos: [
+      'Toque em "Config." no menu de baixo e preencha "Valor por km". O valor mínimo é opcional.',
+      'Toque em "Salvar alterações" no fim da página.',
+      'No atendimento, preencha a origem e o destino e, perto do preço, toque em "Calcular por km".',
+      'Toque em "Ver distância", veja os km no Google Maps e digite no campo.',
+      'Confira a conta e toque no botão verde para colocar o valor no preço.',
+    ],
+    dica: 'O sistema só sugere: você pode mudar o preço antes de salvar. Diária e disposição não usam essa conta.',
+    link: { href: '/empresa/configuracoes', texto: 'Ir para Configurações' },
+  },
+  {
     id: 'formas-pagamento', tema: 'conta', so: 'transfer',
     pergunta: 'Como escolho as formas de pagamento que saem no voucher?',
     busca: 'boleto tirar remover pix cartao dinheiro transferencia faturado aceita',
@@ -738,7 +752,7 @@ const POR_TELA: [string, string[]][] = [
   ['/empresa/motoristas', ['cadastrar-motorista', 'motorista-sem-acesso', 'cadastrar-veiculos', 'instalar-motorista', 'senha-motorista', 'repasse-cadastro', 'motorista-saiu']],
   ['/empresa/financeiro', ['marcar-recebido', 'despesa-transfer', 'pagar-repasse', 'lancar-rf', 'fiado', 'fechamento']],
   ['/empresa/rotas', ['criar-rota-fixa', 'porta-a-porta', 'sem-rota-dia', 'criar-rota-transfer', 'meu-link']],
-  ['/empresa/configuracoes', ['meu-link', 'logo', 'formas-pagamento', 'mensagem-whatsapp', 'planos', 'lembrete']],
+  ['/empresa/configuracoes', ['meu-link', 'logo', 'formas-pagamento', 'valor-por-km', 'mensagem-whatsapp', 'planos', 'lembrete']],
   ['/empresa/clientes', ['cliente-cadastro', 'fechamento', 'nova-corrida']],
   ['/empresa/relatorios', ['fechamento', 'recibo', 'voucher']],
 ]

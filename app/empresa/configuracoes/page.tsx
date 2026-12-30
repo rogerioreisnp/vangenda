@@ -7,6 +7,10 @@ import { agoraNominal } from '@/lib/data-hora'
 import { agendarLembrete } from '@/lib/lembrete-tela'
 import PercentuaisLucro from '@/components/PercentuaisLucro'
 import ListaFrases from './ListaFrases'
+import { reais } from '@/lib/pagamento-corrida'
+import CampoValor from '@/components/CampoValor'
+import { lerValor, paraCampo } from '@/lib/valor'
+import { contaPorKm } from '@/lib/valor-km'
 import { FORMAS_PAGAMENTO, alternarForma, formasAceitas, textoFormas } from '@/lib/formas-pagamento'
 
 type Empresa = {
@@ -48,6 +52,9 @@ type Empresa = {
   banco_titular_documento: string | null
   // Formas aceitas, impressas no voucher (null = nunca escolheu; ver lib/formas-pagamento)
   formas_pagamento: string[] | null
+  // Conta por km na ficha (null = não usa)
+  valor_por_km: number | null
+  valor_minimo_corrida: number | null
   // Minutos de antecedencia do lembrete pre-atendimento (0 = desativado)
   minutos_antes_lembrete: number | null
   // Horas apos o atendimento pra alertar pagamento Pix/Dinheiro/Cartao ainda
@@ -80,6 +87,8 @@ export default function ConfiguracoesEmpresaPage() {
   const [logoErro, setLogoErro] = useState('')
   const [savedMsg, setSavedMsg] = useState(false)
   const [erro, setErro] = useState('')
+  const [porKm, setPorKm] = useState('')
+  const [minimoKm, setMinimoKm] = useState('')
   const [reagendando, setReagendando] = useState(false)
   const [reagendados, setReagendados] = useState<number | null>(null)
 
@@ -109,11 +118,15 @@ export default function ConfiguracoesEmpresaPage() {
 
     const { data: emp } = await supabase
       .from('empresas')
-      .select('id, nome, telefone, tipo_operacao, periodo, status, cnpj, email_comercial, cidade, estado, qtd_veiculos, descricao, chave_pix, tipo_chave_pix, instagram, whatsapp_comercial, cor_destaque, logo_url, trial_fim, slug, transfer_numero_inicio, mensagem_confirmacao, mensagem_confirmacao_transfer, endereco_rua, endereco_numero, endereco_bairro, endereco_cep, inscricao_estadual, site, banco_nome, banco_agencia, banco_conta, banco_tipo_conta, banco_titular_nome, banco_titular_documento, formas_pagamento, minutos_antes_lembrete, horas_apos_atendimento_cobranca, preencher_passageiro_automatico, msg_motorista_avisos, msg_motorista_final, msg_motorista_rodape')
+      .select('id, nome, telefone, tipo_operacao, periodo, status, cnpj, email_comercial, cidade, estado, qtd_veiculos, descricao, chave_pix, tipo_chave_pix, instagram, whatsapp_comercial, cor_destaque, logo_url, trial_fim, slug, transfer_numero_inicio, mensagem_confirmacao, mensagem_confirmacao_transfer, endereco_rua, endereco_numero, endereco_bairro, endereco_cep, inscricao_estadual, site, banco_nome, banco_agencia, banco_conta, banco_tipo_conta, banco_titular_nome, banco_titular_documento, formas_pagamento, valor_por_km, valor_minimo_corrida, minutos_antes_lembrete, horas_apos_atendimento_cobranca, preencher_passageiro_automatico, msg_motorista_avisos, msg_motorista_final, msg_motorista_rodape')
       .eq('id', gestor.empresa_id)
       .single()
 
-    if (emp) setEmpresa(emp)
+    if (emp) {
+      setEmpresa(emp)
+      setPorKm(paraCampo(emp.valor_por_km))
+      setMinimoKm(paraCampo(emp.valor_minimo_corrida))
+    }
     setLoading(false)
   }
 
@@ -157,6 +170,12 @@ export default function ConfiguracoesEmpresaPage() {
       setErro('Nome da empresa é obrigatório')
       return
     }
+    // Vazio ou zero desliga a conta por km.
+    const lerKm = (t: string) => t.trim() ? lerValor(t) : 0
+    if (isNaN(lerKm(porKm)) || isNaN(lerKm(minimoKm))) {
+      setErro('Confira o valor por km e o valor mínimo. Exemplo: 3,50')
+      return
+    }
     setSaving(true)
     setErro('')
 
@@ -198,6 +217,8 @@ export default function ConfiguracoesEmpresaPage() {
         banco_titular_nome:     empresa.banco_titular_nome?.trim()     || null,
         banco_titular_documento: empresa.banco_titular_documento?.trim() || null,
         formas_pagamento: empresa.formas_pagamento ?? null,
+        valor_por_km: lerKm(porKm) || null,
+        valor_minimo_corrida: lerKm(minimoKm) || null,
         minutos_antes_lembrete: empresa.minutos_antes_lembrete ?? 60,
         horas_apos_atendimento_cobranca: empresa.horas_apos_atendimento_cobranca ?? 24,
         preencher_passageiro_automatico: empresa.preencher_passageiro_automatico ?? false,
@@ -478,6 +499,29 @@ export default function ConfiguracoesEmpresaPage() {
             </p>
           </Secao>
         )}
+
+        <Secao titulo="📏 Valor por km (opcional)">
+          <p className="text-xs text-gray-500 mb-3">
+            Para quem cobra por distância. Preencha aqui e o botão &quot;Calcular por km&quot; aparece
+            {empresa?.tipo_operacao === 'rota_fixa' ? ' no fretamento' : ' no atendimento'}, logo abaixo do preço. Quem não usa, deixa em branco.
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <Campo label="Valor por km (R$)">
+              <CampoValor value={porKm} onChange={setPorKm} placeholder="Ex: 3,00" />
+            </Campo>
+            <Campo label="Mínimo por corrida (R$)">
+              <CampoValor value={minimoKm} onChange={setMinimoKm} placeholder="Ex: 80,00" />
+            </Campo>
+          </div>
+          {contaPorKm(50, lerValor(porKm), lerValor(minimoKm)) && (
+            <p className="text-xs mt-2" style={{ color: '#0F6E56' }}>
+              Exemplo: um trajeto de 50 km sai por {reais(contaPorKm(50, lerValor(porKm), lerValor(minimoKm))!.valor)}.
+            </p>
+          )}
+          <p className="text-xs mt-2" style={{ color: '#6B7280' }}>
+            Este valor não aparece para o cliente nem para o motorista. Depois, toque em &quot;Salvar alterações&quot; no fim da página.
+          </p>
+        </Secao>
 
         <Secao titulo="🏦 Dados bancários (opcional)">
           <p className="text-xs text-gray-400 mb-3">

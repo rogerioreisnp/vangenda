@@ -7,6 +7,8 @@ import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
 import CustosCorrida, { type Gasto } from '@/components/CustosCorrida'
 import { buscarPercentuais, estimativa, mostrarPct, percentuaisDe, rotuloGasto, type Percentuais, type PercentuaisDaFicha } from '@/lib/custos-corrida'
 import CampoValor from '@/components/CampoValor'
+import CalculoPorKm from '@/components/CalculoPorKm'
+import { enderecoParaMapa } from '@/lib/valor-km'
 import PagamentoParcial from '@/components/PagamentoParcial'
 import MarcaRotagenda from '@/components/MarcaRotagenda'
 import { useEffect, useRef, useState } from 'react'
@@ -1417,7 +1419,7 @@ export default function AgendamentosPage() {
     const [{ data: empresa }, { data: rts }, { data: mots }, { data: clientesData }, { data: emAndamento }, { data: futuras }, { data: passadas }] = await Promise.all([
       supabase
         .from('empresas')
-        .select('tipo_operacao, nome, mensagem_confirmacao_transfer, descricao, whatsapp_comercial, instagram, slug, cnpj, inscricao_estadual, logo_url, telefone, email_comercial, site, endereco_rua, endereco_numero, endereco_bairro, endereco_cep, cidade, estado, chave_pix, tipo_chave_pix, banco_nome, banco_agencia, banco_conta, banco_tipo_conta, banco_titular_nome, banco_titular_documento, formas_pagamento, preencher_passageiro_automatico, msg_motorista_avisos, msg_motorista_final, msg_motorista_rodape')
+        .select('tipo_operacao, nome, mensagem_confirmacao_transfer, descricao, whatsapp_comercial, instagram, slug, cnpj, inscricao_estadual, logo_url, telefone, email_comercial, site, endereco_rua, endereco_numero, endereco_bairro, endereco_cep, cidade, estado, chave_pix, tipo_chave_pix, banco_nome, banco_agencia, banco_conta, banco_tipo_conta, banco_titular_nome, banco_titular_documento, formas_pagamento, valor_por_km, valor_minimo_corrida, preencher_passageiro_automatico, msg_motorista_avisos, msg_motorista_final, msg_motorista_rodape')
         .eq('id', gestor.empresa_id)
         .single(),
       supabase
@@ -7465,6 +7467,20 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               <Campo label="Preço (R$) *">
                 <CampoValor value={form.preco} onChange={v => setForm(f => ({ ...f, preco: v }))} />
               </Campo>
+            )}
+
+            {/* Só para quem preencheu o valor por km em Configurações. Serviço por
+                tempo (diária, disposição) não tem preço por distância. */}
+            {Number(empresaFiscal?.valor_por_km) > 0 && !ehPorTempo(form.tipo_servico) && (
+              <CalculoPorKm
+                key={`${parNoForm}${valorUnico}${form.ida_volta}`}
+                valorPorKm={Number(empresaFiscal.valor_por_km)}
+                minimo={Number(empresaFiscal.valor_minimo_corrida) || null}
+                ida={{ origem: form.origem, destino: form.destino, paradas: aceitaParadasPlanejadas(form.tipo_servico) ? form.paradas_atendimento.map(enderecoParaMapa) : [] }}
+                volta={form.ida_volta ? { origem: form.origem_volta || form.destino, destino: form.destino_volta || form.origem } : null}
+                valorUnico={valorUnico || !parNoForm}
+                preco={form.preco} precoVolta={form.preco_volta}
+                onUsar={(preco, volta) => setForm(f => ({ ...f, preco, preco_volta: volta ?? f.preco_volta }))} />
             )}
 
             <Campo label="Forma de pagamento">
