@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
 import { enviarEmailsDoCadastro } from '@/lib/email-boas-vindas'
+import { AVISO_TELEFONE, pareceTelefoneReal } from '@/lib/telefone'
 
 const UM_DIA = 24 * 60 * 60 * 1000
 
@@ -20,9 +21,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Dados incompletos' }, { status: 400 })
     }
 
-    const telLimpo = (telefone ?? '').replace(/\D/g, '')
-    if (telLimpo.length < 10) {
-      return NextResponse.json({ error: 'Telefone obrigatório (mínimo 10 dígitos com DDD)' }, { status: 400 })
+    if (!pareceTelefoneReal(String(telefone ?? ''))) {
+      return NextResponse.json({ error: AVISO_TELEFONE }, { status: 400 })
     }
 
     // Logo após o signUp a tela ainda não tem login para mandar. Então a

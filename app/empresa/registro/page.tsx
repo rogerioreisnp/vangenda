@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import Link from 'next/link'
 import { formatoDeEmail, sugerirEmail } from '@/lib/email-digitado'
+import { AVISO_TELEFONE, pareceTelefoneReal } from '@/lib/telefone'
 import { entrarNoAppSemPixel, pixelAbriuCadastro, pixelConcluiuCadastro } from '@/lib/pixel-meta'
 
 // Entrada direta no cadastro (2026-08-05). Antes, quem clicava "iniciar teste
@@ -66,9 +67,13 @@ export default function RegistroEmpresaPage() {
   async function cadastrar() {
     if (!form.nomeEmpresa.trim()) { setErro('Nome da empresa é obrigatório'); return }
     if (!form.nome.trim())        { setErro('Seu nome é obrigatório'); return }
-    const tel = form.telefone.replace(/\D/g, '')
     if (!form.telefone.trim()) { setErroTelefone('Informe seu telefone para continuar'); return }
-    if (tel.length < 10)       { setErroTelefone('Informe um telefone com DDD (mínimo 10 dígitos)'); return }
+    if (!pareceTelefoneReal(form.telefone)) {
+      setErroTelefone(AVISO_TELEFONE)
+      // No celular o campo fica acima do botão: volta até ele para o aviso aparecer.
+      document.querySelector<HTMLInputElement>('input[name="telefone"]')?.focus()
+      return
+    }
     setErroTelefone('')
     if (!form.email.trim())       { setErro('E-mail é obrigatório'); return }
     if (sugestao) { setConferirEmail(true); setErro('Confira o seu e-mail: parece que tem um erro de digitação.'); return }

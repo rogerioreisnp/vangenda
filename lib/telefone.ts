@@ -37,6 +37,8 @@ export function formatarTelefoneWhatsApp(input: string | null | undefined): stri
   return digitos
 }
 
+export const AVISO_TELEFONE = 'Confira o número com DDD. Exemplo: 11 98765-4321. Se for de outro país, comece com +'
+
 // Confere se um telefone digitado parece real, sem travar cliente
 // internacional (o transfer atende gente de fora do Brasil — mesma
 // ressalva de formatarTelefoneWhatsApp acima). Não é validação de telecom
@@ -55,6 +57,11 @@ export function pareceTelefoneReal(input: string): boolean {
   const temMais = raw.startsWith('+')
   const digitos = raw.replace(/\D/g, '')
   if (!digitos) return false
+
+  // Todos os dígitos iguais (1111..., 9999...), com ou sem o 55 na frente:
+  // ninguém tem esse número.
+  const semPais = digitos.startsWith('55') && digitos.length >= 12 ? digitos.slice(2) : digitos
+  if (/^(\d)\1*$/.test(digitos) || /^(\d)\1*$/.test(semPais)) return false
 
   // Internacional explícito: a pessoa assumiu o código do país digitando
   // "+", então só barra tamanho absurdo (nenhum telefone do mundo tem
