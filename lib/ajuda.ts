@@ -663,6 +663,30 @@ export const DUVIDAS: Duvida[] = [
     ],
   },
   {
+    id: 'quem-paga', tema: 'conta', semNumero: true,
+    pergunta: 'Quem paga o RotaGenda? Motorista e cliente pagam?',
+    busca: 'pagar paga pagam alguma coisa cobra cobrado mensalidade gratis gratuito de graca passageiro passageiros motoristas clientes gestor taxa comissao',
+    passos: [
+      'Só o gestor paga, com a mensalidade da empresa.',
+      'Os motoristas usam de graça, e você pode cadastrar quantos quiser.',
+      'Os clientes também não pagam nada pelo RotaGenda. Eles pagam só a viagem, direto para você.',
+    ],
+    dica: 'Para ver os valores, abra "Quanto custa e quais são os planos?".',
+  },
+  {
+    id: 'como-pagar', tema: 'conta',
+    pergunta: 'Como pago o plano? É por Pix, boleto ou cartão?',
+    busca: 'pagamento funciona pagar assinar assinatura mensalidade automatico kiwify manda enviar boleto pix cartao parcelar parcelado parcelas dividir vezes 12x depois teste acabar 10 dias vencer',
+    passos: [
+      'Quando os 10 dias de teste acabam, o próprio sistema mostra os planos na tela.',
+      'Escolha um plano e toque em "Assinar". A página de pagamento da Kiwify, a empresa que cuida da cobrança, vai abrir.',
+      'Preencha usando o mesmo e-mail da sua conta no RotaGenda.',
+      'Escolha cartão, boleto ou Pix Automático e toque em "Pagar agora".',
+      'Quando o pagamento é aprovado, o acesso é liberado sozinho. Não precisa mandar comprovante.',
+    ],
+    dica: 'O Pix Automático é ótimo para o plano mensal: você autoriza uma vez e a cobrança sai sozinha todo mês. No semestral e no anual, o Pix e o boleto cobram o valor inteiro de uma vez. Para parcelar, use o cartão (tem acréscimo). O boleto pode levar até 2 dias úteis para ser aprovado.',
+  },
+  {
     id: 'paguei', tema: 'conta',
     pergunta: 'Paguei e o acesso não liberou. O que faço?',
     busca: 'pagamento assinatura bloqueado vencida kiwify liberar nao entrou',
@@ -752,7 +776,7 @@ const POR_TELA: [string, string[]][] = [
   ['/empresa/motoristas', ['cadastrar-motorista', 'motorista-sem-acesso', 'cadastrar-veiculos', 'instalar-motorista', 'senha-motorista', 'repasse-cadastro', 'motorista-saiu']],
   ['/empresa/financeiro', ['marcar-recebido', 'despesa-transfer', 'pagar-repasse', 'lancar-rf', 'fiado', 'fechamento']],
   ['/empresa/rotas', ['criar-rota-fixa', 'porta-a-porta', 'sem-rota-dia', 'criar-rota-transfer', 'meu-link']],
-  ['/empresa/configuracoes', ['meu-link', 'logo', 'formas-pagamento', 'valor-por-km', 'mensagem-whatsapp', 'planos', 'lembrete']],
+  ['/empresa/configuracoes', ['meu-link', 'logo', 'formas-pagamento', 'valor-por-km', 'mensagem-whatsapp', 'planos', 'como-pagar', 'quem-paga', 'lembrete']],
   ['/empresa/clientes', ['cliente-cadastro', 'fechamento', 'nova-corrida']],
   ['/empresa/relatorios', ['fechamento', 'recibo', 'voucher']],
 ]
