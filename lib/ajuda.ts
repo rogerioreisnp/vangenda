@@ -147,6 +147,7 @@ export const DUVIDAS: Duvida[] = [
     passos: [
       'No menu de baixo, toque em "Motoristas" e depois na aba "Veículos".',
       'Escreva o nome do veículo, a placa, a cor e quantos lugares ele tem.',
+      'Em "Tipo de veículo", escolha van, blindado, ônibus ou outro. É opcional.',
       'Se quiser, coloque uma foto por fora e uma por dentro. Elas saem no voucher do cliente.',
       'Toque em "+ Adicionar veículo". Não tem limite.',
       'Ao criar um atendimento, escolha o motorista e o veículo.',
@@ -206,6 +207,29 @@ export const DUVIDAS: Duvida[] = [
       'Confirme no botão do fim da tela.',
     ],
     link: { href: '/empresa/agendamentos/fretamentos?nova=1', texto: 'Criar uma corrida' },
+  },
+  {
+    id: 'nome-servico', tema: 'corridas', so: 'transfer',
+    pergunta: 'Como coloco um nome no serviço?',
+    busca: 'titulo nome evento show banda identificar topico',
+    passos: [
+      'Ao criar ou editar o atendimento, preencha "Nome do serviço", no começo da tela.',
+      'Salve. O nome aparece na lista, na ficha, no voucher e no recibo.',
+    ],
+    dica: 'O motorista também vê este nome. Não escreva nele o que só a empresa deve saber.',
+    link: { href: '/empresa/agendamentos/fretamentos', texto: 'Ir para Corridas' },
+  },
+  {
+    id: 'van-cargo', tema: 'corridas', so: 'transfer',
+    pergunta: 'Como uso uma van cargo (furgão)?',
+    busca: 'carga furgao bagagem equipamento instrumentos som malas sem passageiro',
+    passos: [
+      'Em "Motoristas", na aba "Veículos", cadastre a van com o tipo "Van cargo (furgão)".',
+      'No atendimento, escolha o motorista e esse veículo.',
+      'No lugar do passageiro, escreva o que vai ser levado.',
+      'Salve. O motorista vê a carga no aplicativo.',
+    ],
+    link: { href: '/empresa/veiculos', texto: 'Ir para Veículos' },
   },
   {
     id: 'segundo-motorista', tema: 'corridas', so: 'transfer',

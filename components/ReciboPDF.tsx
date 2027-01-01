@@ -15,6 +15,7 @@ import type { VoucherEmpresa, VoucherCliente } from './VoucherPDF'
 export type ReciboAtendimento = {
   numero: string | null
   tipo_servico?: string | null
+  nome_servico?: string | null
   origem: string
   destino: string
   data_hora: string
@@ -97,7 +98,7 @@ function formaPagamentoLabel(f?: string | null): string {
     dinheiro: 'Dinheiro', pix: 'Pix', cartao: 'Cartão',
     faturado: 'Faturado', boleto: 'Boleto', transferencia: 'Transferência bancária',
   }
-  return f ? (m[f] || f) : 'Não informada'
+  return f && f !== 'a_definir' ? (m[f] || f) : 'Não informada'
 }
 
 export function ReciboPDF({ empresa, cliente, atendimento, reembolsos = [] }: ReciboProps) {
@@ -163,7 +164,7 @@ export function ReciboPDF({ empresa, cliente, atendimento, reembolsos = [] }: Re
         <View style={s.faixa}><Text style={s.faixaTitulo}>Referente a</Text></View>
         <View style={s.bloco2col}>
           <View style={s.coluna}>
-            <Text style={s.label}>Serviço</Text>
+            <Text style={s.label}>Serviço{atendimento.nome_servico ? `: ${atendimento.nome_servico}` : ''}</Text>
             {tipoServico !== '' && (
               <Text style={{ ...s.valor, marginTop: 2 }}>
                 <Text style={s.label}>Tipo: </Text>{tipoServico}

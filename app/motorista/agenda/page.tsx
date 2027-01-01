@@ -5,8 +5,9 @@ import { supabase } from '@/lib/supabase'
 import { repasseDoSegundo } from '@/lib/segundo-motorista'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { agoraNominal, dataHoraBrasilia, diaLocal } from '@/lib/data-hora'
+import { agoraNominal, dataHoraParaMostrar, diaLocal } from '@/lib/data-hora'
 import { trajeto } from '@/lib/tipo-servico'
+import { quemViaja } from '@/lib/quem-viaja'
 
 type Corrida = {
   id: string
@@ -16,6 +17,9 @@ type Corrida = {
   data_hora_termino: string | null
   cliente_nome: string | null
   passageiro1_nome: string | null
+  nome_servico: string | null
+  carga_descricao: string | null
+  veiculo_atribuido: string | null
   status: string
   tipo_servico: string | null
   // Repasse ao motorista (parceiro/agregado) — selo no card. Só aparece
@@ -72,7 +76,7 @@ export default function MotoristaAgenda() {
     const meus = `motorista_id.eq.${motEmp.id},motorista2_id.eq.${motEmp.id}`
     const comMeuRepasse = <T extends { motorista_id: string | null } & Parameters<typeof repasseDoSegundo>[0]>(l: T[] | null) =>
       (l || []).map(c => c.motorista_id === motEmp.id ? c : { ...c, ...repasseDoSegundo(c) })
-    const cols = 'id, origem, destino, data_hora, data_hora_termino, cliente_nome, passageiro1_nome, status, tipo_servico, valor_repasse_motorista, repasse_status, motorista_id, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
+    const cols = 'id, origem, destino, data_hora, data_hora_termino, cliente_nome, passageiro1_nome, nome_servico, carga_descricao, veiculo_atribuido, status, tipo_servico, valor_repasse_motorista, repasse_status, motorista_id, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
     const agoraISO = agoraNominal()
 
     // 3 blocos ordenados: em_andamento no topo, futuras asc, passadas desc
@@ -239,10 +243,7 @@ export default function MotoristaAgenda() {
 function CorridaCard({ c }: { c: Corrida }) {
   const st = STATUS_META[c.status] ?? { bg: '#F3F4F6', text: '#6B7280', label: c.status }
   const tp = c.tipo_servico ? TIPO_META[c.tipo_servico] : null
-  // Nunca cai no nome do solicitante — ver comentário em /motorista/page.tsx:
-  // solicitante é o cliente comercial da empresa e não pode vazar pro motorista.
-  const passageiro = c.passageiro1_nome || 'Passageiro a confirmar'
-  const data = dataHoraBrasilia(c.data_hora)
+  const data = dataHoraParaMostrar(c.data_hora)
   const dataFmt = format(data, "dd 'de' MMM · HH:mm", { locale: ptBR })
 
   return (
@@ -278,14 +279,15 @@ function CorridaCard({ c }: { c: Corrida }) {
           {st.label}
         </span>
       </div>
+      {c.nome_servico && <p className="text-sm font-bold break-words" style={{ color: '#0F6E56' }}>{c.nome_servico}</p>}
       <p className="text-sm font-bold text-gray-800 leading-snug">
         {trajeto(c.origem, c.destino)}
       </p>
       <p className="text-xs text-gray-500">🕐 {dataFmt}</p>
-      <p className="text-xs text-gray-500">👤 {passageiro}</p>
+      <p className="text-xs text-gray-500">{quemViaja(c)}</p>
       {c.data_hora_termino && (
         <p className="text-[10px] text-gray-400">
-          Término previsto: {format(dataHoraBrasilia(c.data_hora_termino), 'HH:mm', { locale: ptBR })}
+          Término previsto: {format(dataHoraParaMostrar(c.data_hora_termino), 'HH:mm', { locale: ptBR })}
         </p>
       )}
     </Link>

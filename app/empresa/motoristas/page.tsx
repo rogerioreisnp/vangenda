@@ -7,6 +7,8 @@ import { ordenarFavNome } from '@/lib/favoritos'
 import AbasMotoristasVeiculos from '@/components/AbasMotoristasVeiculos'
 import { apagarRascunho, guardarRascunho, lerRascunho } from '@/lib/rascunho-motorista'
 import BotaoFavorito from '@/components/BotaoFavorito'
+import CampoTipoVeiculo from '@/components/CampoTipoVeiculo'
+import { nomeComTipo } from '@/lib/tipo-veiculo'
 import { IDIOMAS, normalizarIdiomas, idiomaDe } from '@/lib/idiomas'
 
 type Motorista = {
@@ -34,6 +36,7 @@ type Motorista = {
 type VeiculoMotorista = {
   id?: string
   veiculo: string
+  tipo?: string
   placa: string
   cor: string
 }
@@ -123,7 +126,7 @@ export default function MotoristasPage() {
 
     const { data: mots } = await supabase
       .from('motoristas_empresa')
-      .select('id, user_id, nome, telefone, veiculo, placa, cor, status, favorito, percentual_repasse, modo_repasse, valor_fixo_repasse, cnh_numero, cnh_vencimento, idiomas, veiculos_motorista(id, veiculo, placa, cor, ordem)')
+      .select('id, user_id, nome, telefone, veiculo, placa, cor, status, favorito, percentual_repasse, modo_repasse, valor_fixo_repasse, cnh_numero, cnh_vencimento, idiomas, veiculos_motorista(id, veiculo, tipo, placa, cor, ordem)')
       .eq('empresa_id', empresa.id)
       .order('created_at')
 
@@ -152,7 +155,7 @@ export default function MotoristasPage() {
     setDarAcesso(false)
     setRecuperado(false)
     const veiculosCarregados = (m.veiculos && m.veiculos.length > 0)
-      ? m.veiculos.map(v => ({ id: v.id, veiculo: v.veiculo || '', placa: v.placa || '', cor: v.cor || '' }))
+      ? m.veiculos.map(v => ({ id: v.id, veiculo: v.veiculo || '', tipo: v.tipo || '', placa: v.placa || '', cor: v.cor || '' }))
       : [{ ...VEICULO_VAZIO }]
     setForm({
       nome: m.nome,
@@ -241,6 +244,7 @@ export default function MotoristasPage() {
             veiculosValidos.map((v, i) => ({
               motorista_empresa_id: editando.id,
               veiculo: v.veiculo.trim() || null,
+              ...(transfer ? { tipo: v.tipo?.trim() || null } : {}),
               placa: v.placa.trim() || null,
               cor: v.cor.trim() || null,
               ordem: i,
@@ -300,7 +304,7 @@ export default function MotoristasPage() {
             idiomas: form.idiomas.length > 0 ? form.idiomas : null,
             veiculos: form.veiculos
               .filter(v => v.veiculo.trim() || v.placa.trim() || v.cor.trim())
-              .map(v => ({ veiculo: v.veiculo.trim() || null, placa: v.placa.trim() || null, cor: v.cor.trim() || null })),
+              .map(v => ({ veiculo: v.veiculo.trim() || null, tipo: transfer ? v.tipo?.trim() || null : null, placa: v.placa.trim() || null, cor: v.cor.trim() || null })),
           }),
         })
 
@@ -454,7 +458,7 @@ export default function MotoristasPage() {
                     {(m.veiculos && m.veiculos.length > 0) ? (
                       <div className="mt-0.5">
                         <p className="text-xs text-gray-400">
-                          {[m.veiculos[0].veiculo, m.veiculos[0].cor, m.veiculos[0].placa].filter(Boolean).join(' · ')}
+                          {[nomeComTipo(m.veiculos[0].veiculo, m.veiculos[0].tipo), m.veiculos[0].cor, m.veiculos[0].placa].filter(Boolean).join(' · ')}
                         </p>
                         {m.veiculos.length > 1 && (
                           <p className="text-[10px] text-gray-400">+ {m.veiculos.length - 1} veículo{m.veiculos.length - 1 !== 1 ? 's' : ''}</p>
@@ -762,6 +766,10 @@ export default function MotoristasPage() {
                   <input value={v.veiculo}
                     onChange={e => setForm(f => ({ ...f, veiculos: f.veiculos.map((vv, i) => i === idx ? { ...vv, veiculo: e.target.value } : vv) }))}
                     placeholder="Ex: Van Sprinter" className="campo-input" />
+                  {transfer && (
+                    <CampoTipoVeiculo key={`${form.veiculos.length}-${idx}`} valor={v.tipo || ''}
+                      onChange={tipo => setForm(f => ({ ...f, veiculos: f.veiculos.map((vv, i) => i === idx ? { ...vv, tipo } : vv) }))} />
+                  )}
                   <div className="grid grid-cols-2 gap-2">
                     <input value={v.placa}
                       onChange={e => setForm(f => ({ ...f, veiculos: f.veiculos.map((vv, i) => i === idx ? { ...vv, placa: e.target.value } : vv) }))}

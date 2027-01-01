@@ -7,6 +7,8 @@ import AbasMotoristasVeiculos from '@/components/AbasMotoristasVeiculos'
 import { textoLugares } from '@/lib/lugares'
 import { apagarFotosVeiculo, enviarFotoVeiculo, type VeiculoFrota } from '@/lib/fotos-veiculo'
 import FotosVeiculo from '@/components/FotosVeiculo'
+import CampoTipoVeiculo from '@/components/CampoTipoVeiculo'
+import { ehVanCargo, nomeComTipo } from '@/lib/tipo-veiculo'
 
 type Veiculo = VeiculoFrota & { id: string }
 type Lado = 'foto_externa_url' | 'foto_interna_url'
@@ -16,7 +18,7 @@ const SEM_FOTOS: Record<Lado, Foto> = {
   foto_externa_url: { previa: null, arquivo: null },
   foto_interna_url: { previa: null, arquivo: null },
 }
-const VAZIO = { veiculo: '', placa: '', cor: '', capacidade: '' }
+const VAZIO = { veiculo: '', tipo: '', placa: '', cor: '', capacidade: '' }
 
 export default function VeiculosPage() {
   const [empresaId, setEmpresaId] = useState<string | null>(null)
@@ -24,6 +26,7 @@ export default function VeiculosPage() {
   const [loading, setLoading] = useState(true)
   const [editandoId, setEditandoId] = useState<string | null>(null)
   const [form, setForm] = useState(VAZIO)
+  const [vezForm, setVezForm] = useState(0) // muda a cada veículo aberto, para o campo de tipo recomeçar
   const [fotos, setFotos] = useState(SEM_FOTOS)
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
@@ -43,12 +46,12 @@ export default function VeiculosPage() {
 
   async function carregar(eid: string) {
     const { data, error } = await supabase.from('veiculos_empresa')
-      .select('id, veiculo, placa, cor, capacidade, foto_externa_url, foto_interna_url').eq('empresa_id', eid).order('veiculo')
+      .select('id, veiculo, tipo, placa, cor, capacidade, foto_externa_url, foto_interna_url').eq('empresa_id', eid).order('veiculo')
     if (error) { setErro('Não foi possível carregar os veículos: ' + error.message); return }
     setVeiculos(data || [])
   }
 
-  function limpar() { setEditandoId(null); setForm(VAZIO); setFotos(SEM_FOTOS); setErro('') }
+  function limpar() { setEditandoId(null); setVezForm(n => n + 1); setForm(VAZIO); setFotos(SEM_FOTOS); setErro('') }
 
   function escolherFoto(lado: Lado, arquivo: File | undefined) {
     if (!arquivo) return
@@ -56,6 +59,8 @@ export default function VeiculosPage() {
     setErro('')
     setFotos(f => ({ ...f, [lado]: { previa: URL.createObjectURL(arquivo), arquivo } }))
   }
+
+  const soCarga = ehVanCargo(form.tipo)
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault()
@@ -67,7 +72,7 @@ export default function VeiculosPage() {
     if (placa && veiculos.some(v => v.id !== editandoId && soPlaca(v.placa) === soPlaca(placa))) {
       setErro(`A placa ${placa} já está cadastrada.`); return
     }
-    const lugares = form.capacidade.trim() ? Number(form.capacidade) : null
+    const lugares = !soCarga && form.capacidade.trim() ? Number(form.capacidade) : null
     if (lugares !== null && !(Number.isInteger(lugares) && lugares >= 1 && lugares <= 100)) {
       setErro('Em lugares, coloque um número de 1 a 100.'); return
     }
@@ -89,7 +94,7 @@ export default function VeiculosPage() {
       setErro('Não foi possível enviar a foto. Tente outra foto ou salve sem ela.')
       return
     }
-    const dados = { veiculo: form.veiculo.trim(), placa: placa || null, cor: form.cor.trim() || null, capacidade: lugares, ...urls }
+    const dados = { veiculo: form.veiculo.trim(), tipo: form.tipo.trim() || null, placa: placa || null, cor: form.cor.trim() || null, capacidade: lugares, ...urls }
     const { data, error } = editandoId
       ? await supabase.from('veiculos_empresa').update(dados).eq('id', editandoId).select('id')
       : await supabase.from('veiculos_empresa').insert({ ...dados, empresa_id: empresaId }).select('id')
@@ -176,11 +181,13 @@ export default function VeiculosPage() {
         <form onSubmit={salvar} className="bg-white rounded-2xl p-4 border border-gray-100 flex flex-col gap-3">
           <p className="text-sm font-semibold text-gray-800">{editandoId ? 'Editar veículo' : 'Novo veículo'}</p>
           {campo('Veículo *', 'veiculo', 'Ex: Van Sprinter')}
+          <CampoTipoVeiculo key={vezForm} valor={form.tipo} onChange={tipo => setForm(f => ({ ...f, tipo }))} />
+          {soCarga && <p className="text-xs text-gray-600 -mt-1">Veículo só para bagagem e equipamento. No atendimento, você escreve o que ele vai levar.</p>}
           <div className="grid grid-cols-2 gap-2">
             {campo('Placa', 'placa', 'ABC1D23')}
             {campo('Cor', 'cor', 'Branca')}
           </div>
-          {campo('Quantos lugares (passageiros)', 'capacidade', 'Ex: 15')}
+          {!soCarga && campo('Quantos lugares (passageiros)', 'capacidade', 'Ex: 15')}
           <div>
             <div className="grid grid-cols-2 gap-2">
               {campoFoto('Foto por fora', 'foto_externa_url')}
@@ -203,14 +210,14 @@ export default function VeiculosPage() {
         {veiculos.map(v => (
           <div key={v.id} className="bg-white rounded-2xl p-4 border border-gray-100 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-gray-800 break-words">{v.veiculo}</p>
+              <p className="text-sm font-semibold text-gray-800 break-words">{nomeComTipo(v.veiculo, v.tipo)}</p>
               {(v.placa || v.cor || v.capacidade) && <p className="text-xs text-gray-500 mt-0.5">{[v.cor, v.placa, textoLugares(v.capacidade)].filter(Boolean).join(' · ')}</p>}
               {(v.foto_externa_url || v.foto_interna_url) && (
                 <div className="mt-2"><FotosVeiculo altura={48} fotos={[v.foto_externa_url, v.foto_interna_url].filter((u): u is string => !!u)} /></div>
               )}
             </div>
             <div className="flex gap-2 flex-shrink-0">
-              <button onClick={() => { setEditandoId(v.id); setForm({ veiculo: v.veiculo, placa: v.placa || '', cor: v.cor || '', capacidade: v.capacidade ? String(v.capacidade) : '' }); setFotos({ foto_externa_url: { previa: v.foto_externa_url, arquivo: null }, foto_interna_url: { previa: v.foto_interna_url, arquivo: null } }); setErro(''); setSalvo(''); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+              <button onClick={() => { setEditandoId(v.id); setVezForm(n => n + 1); setForm({ veiculo: v.veiculo, tipo: v.tipo || '', placa: v.placa || '', cor: v.cor || '', capacidade: v.capacidade ? String(v.capacidade) : '' }); setFotos({ foto_externa_url: { previa: v.foto_externa_url, arquivo: null }, foto_interna_url: { previa: v.foto_interna_url, arquivo: null } }); setErro(''); setSalvo(''); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
                 className="px-3 py-2 rounded-lg text-xs font-medium" style={{ background: '#E1F5EE', color: '#0F6E56' }}>Editar</button>
               <button onClick={() => excluir(v)}
                 className="px-3 py-2 rounded-lg text-xs font-medium" style={{ background: '#FCEBEB', color: '#A32D2D' }}>Excluir</button>

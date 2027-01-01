@@ -17,6 +17,7 @@ import { PrimeirosPassos, PrecisaDeAjuda } from '@/components/AtendimentoPainel'
 
 type ProximaCorrida = {
   id: string
+  nome_servico: string | null
   origem: string
   destino: string
   data_hora: string
@@ -213,7 +214,7 @@ export default function EmpresaPage() {
       supabase.from('corridas_empresa').select('id').eq('empresa_id', eid)
         .is('motorista_id', null).eq('status', 'confirmada').gte('data_hora', agoraISO),
       supabase.from('corridas_empresa')
-        .select('id, origem, destino, data_hora, created_at, valor, status, cliente_nome, cliente_telefone, tipo_servico, par_id, motoristas_empresa(nome), retorno_data, retorno_horario, retorno_origem, retorno_destino')
+        .select('id, nome_servico, origem, destino, data_hora, created_at, valor, status, cliente_nome, cliente_telefone, tipo_servico, par_id, motoristas_empresa(nome), retorno_data, retorno_horario, retorno_origem, retorno_destino')
         .eq('empresa_id', eid).gte('data_hora', agoraISO)
         .not('status', 'in', '(cancelada,recusada)')
         .order('data_hora').limit(12),
@@ -479,6 +480,7 @@ export default function EmpresaPage() {
                               ↔ Ida e volta
                             </span>
                           )}
+                          {c.nome_servico && <p className="text-sm font-bold break-words" style={{ color: '#0F6E56' }}>{c.nome_servico}</p>}
                           {temVolta ? (
                             <>
                               <p className="text-sm font-semibold text-gray-800 truncate">↗ {trajeto(c.origem, c.destino)}</p>
@@ -525,6 +527,7 @@ export default function EmpresaPage() {
                     style={{ boxShadow: '0 1px 4px rgba(0,0,0,0.04)' }}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
+                        {ida.nome_servico && <p className="text-sm font-bold break-words" style={{ color: '#0F6E56' }}>{ida.nome_servico}</p>}
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-semibold text-gray-800 truncate">
                             {trajeto(ida.origem, ida.destino)}

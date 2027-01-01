@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { repasseDoSegundo } from '@/lib/segundo-motorista'
 import { agoraNominal } from '@/lib/data-hora'
 import { trajeto } from '@/lib/tipo-servico'
+import { quemViaja } from '@/lib/quem-viaja'
 import FotoPerfil from '@/components/FotoPerfil'
 import { format, addDays, subDays } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -17,6 +18,9 @@ type CorridaRes = {
   data_hora: string
   cliente_nome: string | null
   passageiro1_nome: string | null
+  nome_servico: string | null
+  carga_descricao: string | null
+  veiculo_atribuido: string | null
   status: string
   tipo_servico: string | null
   data_hora_termino: string | null
@@ -80,7 +84,7 @@ export default function MotoristaHome() {
     const meus = `motorista_id.eq.${motEmp.id},motorista2_id.eq.${motEmp.id}`
     const comMeuRepasse = <T extends { motorista_id: string | null } & Parameters<typeof repasseDoSegundo>[0]>(l: T[] | null) =>
       (l || []).map(c => c.motorista_id === motEmp.id ? c : { ...c, ...repasseDoSegundo(c) })
-    const cols = 'id, origem, destino, data_hora, cliente_nome, passageiro1_nome, status, tipo_servico, data_hora_termino, valor_repasse_motorista, repasse_status, motorista_id, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
+    const cols = 'id, origem, destino, data_hora, cliente_nome, passageiro1_nome, nome_servico, carga_descricao, veiculo_atribuido, status, tipo_servico, data_hora_termino, valor_repasse_motorista, repasse_status, motorista_id, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
 
     const [{ data: dOntem }, { data: dHoje }, { data: dAmanha }, { data: dProxima }, { data: dAndamento }] = await Promise.all([
       supabase.from('corridas_empresa').select(cols)
@@ -186,11 +190,12 @@ export default function MotoristaHome() {
             className="rounded-2xl p-4 border-2 active:opacity-75"
             style={{ background: '#E1F5EE', borderColor: '#0F6E56' }}>
             <p className="text-xs font-semibold" style={{ color: '#0F6E56' }}>🟢 EM ANDAMENTO</p>
+            {emAndamento.nome_servico && <p className="text-base font-bold break-words mt-1" style={{ color: '#0F6E56' }}>{emAndamento.nome_servico}</p>}
             <p className="text-base font-bold text-gray-800 mt-1">
               {trajeto(emAndamento.origem, emAndamento.destino)}
             </p>
             <p className="text-sm text-gray-600 mt-1">
-              👤 {passageiro(emAndamento)}
+              {quemViaja(emAndamento)}
             </p>
             <p className="text-xs mt-2 font-semibold" style={{ color: '#0F6E56' }}>
               Toque para abrir a ficha →
@@ -216,6 +221,7 @@ export default function MotoristaHome() {
             className="rounded-2xl p-4 bg-white border border-gray-100 active:opacity-75"
             style={{ boxShadow: '0 1px 6px rgba(0,0,0,0.06)' }}>
             <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: '#0F6E56' }}>Próximo atendimento</p>
+            {proxima.nome_servico && <p className="text-base font-bold break-words mt-1" style={{ color: '#0F6E56' }}>{proxima.nome_servico}</p>}
             <p className="text-base font-bold text-gray-800 mt-1">
               {trajeto(proxima.origem, proxima.destino)}
             </p>
@@ -223,7 +229,7 @@ export default function MotoristaHome() {
               🕐 {formatarDataHora(proxima.data_hora)}
             </p>
             <p className="text-sm text-gray-600">
-              👤 {passageiro(proxima)}
+              {quemViaja(proxima)}
             </p>
             <div className="flex flex-wrap gap-1.5 mt-2">
               {proxima.tipo_servico && (
@@ -302,21 +308,13 @@ function ListaResumo({ titulo, items }: { titulo: string; items: CorridaRes[] })
             <p className="text-sm font-medium text-gray-800 truncate">
               {formatarHora(c.data_hora)} · {trajeto(c.origem, c.destino)}
             </p>
-            <p className="text-xs text-gray-500 truncate">👤 {passageiro(c)}</p>
+            <p className="text-xs text-gray-500 truncate">{c.nome_servico ? `${c.nome_servico} · ` : ''}{quemViaja(c)}</p>
           </div>
           <span className="text-gray-300 text-xl flex-shrink-0">›</span>
         </Link>
       ))}
     </div>
   )
-}
-
-// Sem passageiro informado, NAO mostra o nome do solicitante. O solicitante
-// costuma ser o cliente comercial da empresa (agencia de turismo, hotel), e
-// expor isso pro motorista permitiria ele fechar direto e passar por cima da
-// empresa. Decisao do Rogerio, 2026-08-12: "tem coisa que e sigilosa".
-function passageiro(c: CorridaRes): string {
-  return c.passageiro1_nome || 'Passageiro a confirmar'
 }
 
 function formatarDataHora(iso: string): string {

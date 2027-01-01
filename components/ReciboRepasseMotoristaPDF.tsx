@@ -95,7 +95,7 @@ function formaLabel(f?: string | null): string {
   const m: Record<string, string> = {
     dinheiro: 'Dinheiro', pix: 'Pix', transferencia: 'Transferência bancária',
   }
-  return f ? (m[f] || f) : 'Não informada'
+  return f && f !== 'a_definir' ? (m[f] || f) : 'Não informada'
 }
 
 export function ReciboRepasseMotoristaPDF({ empresa, motorista, atendimento, valor_repasse, excedentes, reembolsos_pagos, data_pagamento, forma_pagamento }: ReciboRepasseProps) {

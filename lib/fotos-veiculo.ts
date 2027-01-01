@@ -1,17 +1,18 @@
 import { supabase } from '@/lib/supabase'
 import { reduzirImagem } from '@/lib/foto-perfil'
 import { textoLugares } from '@/lib/lugares'
+import { nomeComTipo } from '@/lib/tipo-veiculo'
 
 const BUCKET = 'fotos-veiculos'
 
 export type VeiculoFrota = {
-  veiculo: string; cor: string | null; placa: string | null; capacidade: number | null
+  veiculo: string; cor: string | null; placa: string | null; capacidade: number | null; tipo: string | null
   foto_externa_url: string | null; foto_interna_url: string | null
 }
 
-/** Texto gravado no atendimento: "Van · Branca · ABC1D23 · 15 lugares". */
+/** Texto gravado no atendimento: "Ducato · Van cargo (furgão) · Branca · ABC1D23". */
 export const nomeVeiculo = (v: VeiculoFrota) =>
-  [v.veiculo, v.cor, v.placa, textoLugares(v.capacidade)].filter(Boolean).join(' · ')
+  [nomeComTipo(v.veiculo, v.tipo), v.cor, v.placa, textoLugares(v.capacidade)].filter(Boolean).join(' · ')
 
 const soPlaca = (t: string | null) => (t || '').replace(/[^a-z0-9]/gi, '').toUpperCase()
 

@@ -3,13 +3,14 @@ import { lerNumero } from '@/lib/valor'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { ehVanCargo } from '@/lib/tipo-veiculo'
 import { supabase } from '@/lib/supabase'
 import { repasseDoSegundo, type CamposSegundo } from '@/lib/segundo-motorista'
 import { cabecalhoComLogin } from '@/lib/cabecalho-login'
 import { formatarTelefoneWhatsApp } from '@/lib/telefone'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { dataHoraBrasilia } from '@/lib/data-hora'
+import { dataHoraParaMostrar } from '@/lib/data-hora'
 import { type Excedentes, temCondicoes, formatarMinutos } from '@/lib/excedentes'
 import { listarAnexosMotorista } from '@/lib/anexos-motorista'
 import { listarAnexosObservacoes } from '@/lib/anexos-observacoes'
@@ -37,6 +38,8 @@ type Corrida = {
   cliente_nome: string | null
   cliente_telefone: string | null
   passageiro1_nome: string | null
+  nome_servico: string | null
+  carga_descricao: string | null
   passageiro1_telefone: string | null
   numero_voo: string | null
   observacoes: string | null
@@ -431,6 +434,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
   // passageiro, o motorista fala com a empresa, nao com o cliente dela.
   const semPassageiroProprio = !c.passageiro1_nome
   const passageiro1 = c.passageiro1_nome || 'Passageiro a confirmar'
+  const soCarga = semPassageiroProprio && (!!c.carga_descricao || ehVanCargo(c.veiculo_atribuido))
   const tel1 = semPassageiroProprio ? null : c.passageiro1_telefone
 
   return (
@@ -476,6 +480,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
 
         {/* Rota */}
         <div className="bg-white rounded-2xl p-4 border border-gray-100">
+          {c.nome_servico && <p className="text-lg font-bold break-words" style={{ color: '#0F6E56' }}>{c.nome_servico}</p>}
           {ehDispose ? (
             <p className="text-base font-bold text-gray-800">
               📍 {c.origem}{c.destino ? ` → ${c.destino}` : ''}
@@ -487,11 +492,11 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
           )}
           <p className="text-sm text-gray-600 mt-1">
             {ehDispose ? '▶️ Início: ' : '📅 '}
-            {format(dataHoraBrasilia(c.data_hora), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })}
+            {format(dataHoraParaMostrar(c.data_hora), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })}
           </p>
           {c.data_hora_termino && (
             <p className="text-sm text-gray-600">
-              ⏹️ Término previsto: {format(dataHoraBrasilia(c.data_hora_termino), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })}
+              ⏹️ Término previsto: {format(dataHoraParaMostrar(c.data_hora_termino), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })}
             </p>
           )}
           {c.numero_voo && (
@@ -662,8 +667,13 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
 
         {/* Passageiro 1 */}
         <div className="bg-white rounded-2xl p-4 border border-gray-100 flex flex-col gap-2">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">🧍 Passageiro 1</p>
-          {semPassageiroProprio ? (
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{soCarga ? '📦 Carga' : '🧍 Passageiro 1'}</p>
+          {(soCarga || c.carga_descricao) && (
+            <p className="text-sm font-semibold text-gray-800 whitespace-pre-wrap break-words">
+              {soCarga ? '' : '📦 '}{c.carga_descricao || 'A confirmar com a empresa'}
+            </p>
+          )}
+          {soCarga ? null : semPassageiroProprio ? (
             <div className="rounded-xl px-3 py-2" style={{ background: '#FFFBEB', border: '1px solid #FDE68A' }}>
               <p className="text-sm font-semibold" style={{ color: '#92400E' }}>⏳ Passageiro a confirmar</p>
               <p className="text-[11px] mt-0.5" style={{ color: '#B45309' }}>

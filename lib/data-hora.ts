@@ -18,6 +18,15 @@ export function dataHoraBrasilia(valor: string): Date {
   return new Date(`${semOffset}-03:00`)
 }
 
+/**
+ * Para MOSTRAR o horário com format(): sai o mesmo que o gestor digitou, em
+ * qualquer fuso do celular. dataHoraBrasilia() é só para comparar com agora
+ * (em Manaus, 07:30 aparecia como 06:30).
+ */
+export function dataHoraParaMostrar(valor: string): Date {
+  return new Date(valor.trim().slice(0, 19).replace(' ', 'T'))
+}
+
 const dois = (n: number) => String(n).padStart(2, '0')
 
 /** Dia no relógio de quem está usando. toISOString() vira o dia às 21h. */

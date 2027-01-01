@@ -152,7 +152,7 @@ function formaPagamentoLabel(f?: string | null): string {
     pix: 'Pix', dinheiro: 'Dinheiro', cartao: 'Cartão',
     boleto: 'Boleto', transferencia: 'Transferência bancária', faturado: 'Faturado',
   }
-  return f ? (m[f] || f) : 'Não informada'
+  return f && f !== 'a_definir' ? (m[f] || f) : 'Não informada'
 }
 
 export function ReciboConsolidadoPDF({ empresa, cliente, periodo, linhas, reembolsos = [], modo = 'relatorio', forma_pagamento, data_pagamento }: ReciboConsolidadoProps) {

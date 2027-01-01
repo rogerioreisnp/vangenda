@@ -69,6 +69,8 @@ export type VoucherAtendimento = {
   numero: string | null            // formato exibido, ex: "123-2026"
   tipo_servico?: string | null     // transfer | diaria | city_tour
   embarque?: string | null         // Diária/Disposição: onde buscar o cliente
+  nome_servico?: string | null     // "Show da banda em Recife"
+  carga?: string | null            // o que a van cargo leva
   subtitulo_servico?: string | null // ex: "1/2 diária 5 horas" (livre)
   origem: string
   destino: string
@@ -260,15 +262,19 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher', pa
               ? <Text style={s.faixaSub}>{tipoServicoLabel(atendimento.tipo_servico)}</Text>
               : null}
         </View>
+        {!!atendimento.nome_servico && (
+          <Text style={{ ...s.label, fontSize: 12, marginBottom: 6 }}>{atendimento.nome_servico}</Text>
+        )}
 
         {/* Cliente; no do motorista, quem viaja. */}
         {paraMotorista ? (
           <View style={{ marginBottom: 4 }}>
-            <Text style={{ ...s.label, marginBottom: 2 }}>Passageiros</Text>
+            {!!atendimento.carga && <Text style={{ ...s.valor, marginBottom: 2 }}><Text style={s.label}>Carga: </Text>{atendimento.carga}</Text>}
+            {(!atendimento.carga || !!atendimento.passageiros_contato?.length) && <Text style={{ ...s.label, marginBottom: 2 }}>Passageiros</Text>}
             {(atendimento.passageiros_contato || []).map((p, i) => (
               <Text key={i} style={s.valor}>{p.nome}{p.telefone ? ` · ${p.telefone}` : ''}</Text>
             ))}
-            {!atendimento.passageiros_contato?.length && <Text style={s.valor}>A confirmar com a empresa</Text>}
+            {!atendimento.carga && !atendimento.passageiros_contato?.length && <Text style={s.valor}>A confirmar com a empresa</Text>}
           </View>
         ) : (
           <View style={{ marginBottom: 4 }}>
@@ -383,6 +389,7 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher', pa
             {passageiros.length > 0 && (
               <Text style={s.valor}>Passageiros: {passageiros.length}</Text>
             )}
+            {!!atendimento.carga && !paraMotorista && <Text style={s.valor}>Carga: {atendimento.carga}</Text>}
             {atendimento.numero_voo && <Text style={s.valor}>Voo: {atendimento.numero_voo}</Text>}
           </View>
           {!paraMotorista && <Text style={s.valor}>R$ {fmtBRL(baseIda)}</Text>}

@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
 
     // `veiculos` (array) é o formato novo (múltiplos veículos). Se não vier,
     // cai pro formato antigo (veiculo/placa/cor únicos) por compatibilidade.
-    const listaVeiculos: { veiculo?: string; placa?: string; cor?: string }[] =
+    const listaVeiculos: { veiculo?: string; tipo?: string; placa?: string; cor?: string }[] =
       Array.isArray(veiculos) && veiculos.length > 0
         ? veiculos
         : (veiculo || placa || cor) ? [{ veiculo, placa, cor }] : []
@@ -109,6 +109,7 @@ export async function POST(req: NextRequest) {
         .map((v, i) => ({
           motorista_empresa_id: motEmpCriado.id,
           veiculo: v.veiculo?.trim() || null,
+          ...(typeof v.tipo === 'string' && v.tipo.trim() ? { tipo: v.tipo.trim().slice(0, 40) } : {}),
           placa: v.placa?.trim() || null,
           cor: v.cor?.trim() || null,
           ordem: i,

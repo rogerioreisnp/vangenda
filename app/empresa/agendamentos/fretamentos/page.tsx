@@ -1,6 +1,7 @@
 'use client'
 import { fotosDoVeiculo, nomeVeiculo, type VeiculoFrota } from '@/lib/fotos-veiculo'
 import FotosVeiculo from '@/components/FotosVeiculo'
+import { ehVanCargo, nomeComTipo } from '@/lib/tipo-veiculo'
 import { dividirPago, jaPago, pagamentoJunto, reais, seloPagamento, voltaSemPreco } from '@/lib/pagamento-corrida'
 import { repasseTotal, visaoDoSegundo } from '@/lib/segundo-motorista'
 import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
@@ -64,7 +65,7 @@ type MotoristaOpcao = {
   percentual_repasse: number | null
   modo_repasse: 'percentual' | 'valor_fixo' | null
   valor_fixo_repasse: number | null
-  veiculos: { id: string; veiculo: string | null; placa: string | null; cor: string | null }[]
+  veiculos: { id: string; veiculo: string | null; tipo?: string | null; placa: string | null; cor: string | null }[]
   cnh_numero?: string | null
   cnh_vencimento?: string | null
   status?: string
@@ -73,6 +74,8 @@ type MotoristaOpcao = {
 
 type Corrida = {
   id: string
+  nome_servico: string | null    // "Show da banda em Recife" (só transfer)
+  carga_descricao: string | null // o que a van cargo leva
   rota_id: string | null
   origem: string
   destino: string
@@ -290,6 +293,9 @@ type FormCorrida = {
   // por cliente do 19 98124-0699, 2026-11-21).
   motorista_id_volta: string
   veiculo: string // só no atendimento novo; vazio = carro do motorista
+  nome_servico: string
+  carga_descricao: string
+  com_passageiro: boolean // van cargo que também leva alguém: mostra os campos do passageiro
   observacoes: string
   // Lista dos anexos JA ENVIADOS pra storage (array de URLs). O form sobe o
   // arquivo na hora que o gestor seleciona e adiciona a URL a esta lista;
@@ -353,6 +359,9 @@ const FORM_VAZIO: FormCorrida = {
   tem_motorista2: false, motorista2_id: '', valor_repasse2: '', valor_repasse2_volta: '',
   motorista_id_volta: '',
   veiculo: '',
+  nome_servico: '',
+  carga_descricao: '',
+  com_passageiro: false,
   observacoes: '',
   anexos_observacoes_urls: [],
   anexos_observacoes_volta_urls: [],
@@ -774,7 +783,7 @@ function agruparPares(corridas: Corrida[]): CorridaAgrupada[] {
 // a query inicial de carregarDados usa e o useEffect de "buscar passado
 // sob demanda" tambem — e tem que ser o mesmo string em ambos pra os
 // registros baterem.
-const COLS_CORRIDAS = 'id, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, sinal_valor, sinal_data, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, embarcado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra, paradas_atendimento, pagador_repasse, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
+const COLS_CORRIDAS = 'id, nome_servico, carga_descricao, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, sinal_valor, sinal_data, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, embarcado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra, paradas_atendimento, pagador_repasse, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
 
 export default function AgendamentosPage() {
   const searchParams = useSearchParams()
@@ -1379,7 +1388,7 @@ export default function AgendamentosPage() {
 
   useEffect(() => {
     if (!empresaId || tipoOperacao === 'rota_fixa') return
-    supabase.from('veiculos_empresa').select('veiculo, cor, placa, capacidade, foto_externa_url, foto_interna_url').eq('empresa_id', empresaId).order('veiculo')
+    supabase.from('veiculos_empresa').select('veiculo, tipo, cor, placa, capacidade, foto_externa_url, foto_interna_url').eq('empresa_id', empresaId).order('veiculo')
       .then(({ data, error }) => {
         if (error) { console.error('[frota]', error.message); return }
         setCarrosEmpresa(data || [])
@@ -1429,7 +1438,7 @@ export default function AgendamentosPage() {
         .order('created_at'),
       supabase
         .from('motoristas_empresa')
-        .select('id, nome, user_id, telefone, veiculo, placa, cor, status, favorito, percentual_repasse, modo_repasse, valor_fixo_repasse, cnh_numero, cnh_vencimento, veiculos_motorista(id, veiculo, placa, cor, ordem)')
+        .select('id, nome, user_id, telefone, veiculo, placa, cor, status, favorito, percentual_repasse, modo_repasse, valor_fixo_repasse, cnh_numero, cnh_vencimento, veiculos_motorista(id, veiculo, tipo, placa, cor, ordem)')
         .eq('empresa_id', gestor.empresa_id)
         .order('nome'),
       supabase
@@ -1680,6 +1689,9 @@ export default function AgendamentosPage() {
     setDuplicandoDe(null)
     setForm({
       tipo_servico: c.tipo_servico || 'transfer',
+      nome_servico: c.nome_servico || '',
+      carga_descricao: c.carga_descricao || '',
+      com_passageiro: !!c.passageiro1_nome,
       rota_id: rotaExiste ? c.rota_id! : 'manual',
       origem: c.origem,
       destino: c.destino,
@@ -1991,10 +2003,12 @@ export default function AgendamentosPage() {
       // solicitante pro passageiro, exatamente como se o gestor tivesse
       // digitado — reaproveita toda a lógica existente (mensagens, ficha,
       // app do motorista) sem precisar duplicar condicional em cada tela.
+      nome_servico: form.nome_servico.trim() || null,
+      carga_descricao: form.carga_descricao.trim() || null,
       passageiro1_nome: form.passageiro1_nome.trim()
-        || (preencherPassageiroAuto ? form.cliente_nome.trim() || null : null),
+        || (!formDeCarga && preencherPassageiroAuto ? form.cliente_nome.trim() || null : null),
       passageiro1_telefone: form.passageiro1_telefone.trim()
-        || (preencherPassageiroAuto ? form.cliente_telefone.trim() || null : null),
+        || (!formDeCarga && preencherPassageiroAuto ? form.cliente_telefone.trim() || null : null),
       numero_voo: form.numero_voo.trim() || null,
       rua: form.rua.trim() || null,
       numero: form.numero.trim() || null,
@@ -2276,6 +2290,8 @@ export default function AgendamentosPage() {
           rota_id: camposComuns.rota_id,
           cliente_id: camposComuns.cliente_id,
           email_solicitante: camposComuns.email_solicitante,
+          nome_servico: camposComuns.nome_servico,
+          carga_descricao: camposComuns.carga_descricao,
           passageiro1_nome: camposComuns.passageiro1_nome,
           passageiro1_telefone: camposComuns.passageiro1_telefone,
           numero_voo: camposComuns.numero_voo,
@@ -2791,7 +2807,7 @@ export default function AgendamentosPage() {
     const m = motoristasOpcoes.find(x => x.id === motoristaId) ?? motoristasInativos.find(x => x.id === motoristaId)
     if (!m) return []
     if (m.veiculos && m.veiculos.length > 0) {
-      return m.veiculos.map(v => [v.veiculo, v.cor, v.placa].filter(Boolean).join(' · ')).filter(Boolean)
+      return m.veiculos.map(v => [nomeComTipo(v.veiculo, v.tipo), v.cor, v.placa].filter(Boolean).join(' · ')).filter(Boolean)
     }
     const legado = [m.veiculo, m.cor, m.placa].filter(Boolean).join(' · ')
     return legado ? [legado] : []
@@ -2807,6 +2823,18 @@ export default function AgendamentosPage() {
   function veiculoAoTrocar(motoristaId: string, atual: string): string {
     return veiculosDoMotorista(motoristaId)[0] ?? (motoristaId && frota.includes(atual) ? atual : '')
   }
+
+  // Veículo que este formulário vai gravar. Na edição não há campo de veículo:
+  // vale o da ficha, ou o do motorista novo, se ele foi trocado.
+  function veiculoDoForm(): string {
+    const padrao = veiculosDoMotorista(form.motorista_id)[0] ?? ''
+    if (!corridaEditando) return form.veiculo || padrao
+    if (!form.motorista_id) return ''
+    const atual = corridaEditando.veiculo_atribuido ?? ''
+    return form.motorista_id !== corridaEditando.motorista_id ? padrao || atual : atual || padrao
+  }
+  const semPassageiroNoForm = !form.com_passageiro && !form.passageiro1_nome && !form.passageiro1_telefone && !form.numero_voo && form.passageiros_adicionais.length === 0
+  const formDeCarga = tipoOperacao !== 'rota_fixa' && ehVanCargo(veiculoDoForm())
 
   const motoristaSemApp = (motoristaId: string | null) =>
     motoristasOpcoes.some(m => m.id === motoristaId && !m.user_id)
@@ -2929,9 +2957,12 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
 
     const rotulo = etapa === 'ida' ? ' (IDA)' : etapa === 'volta' ? ' (VOLTA)' : ''
     let msg = `Olá, tudo bem?\n\nSegue a confirmação do Atendimento${rotulo}: ${num}`
+    if (c.nome_servico) msg += `\n🎫 *Serviço:* ${c.nome_servico}`
     msg += `\n📅 *Data/Hora:*\n${data} às ${hora} (${dia})`
     if (paraMotorista) for (const aviso of msgMotoristaAvisos) msg += `\n${aviso}`
-    msg += `\n\n👤 *Passageiros:*\n${passageiros}`
+    const soCarga = !c.passageiro1_nome && ehVanCargo(veiculoOverride || c.veiculo_atribuido)
+    if (c.carga_descricao || soCarga) msg += `\n\n📦 *Carga:*\n${c.carga_descricao || 'A confirmar com a empresa'}`
+    if (!soCarga) msg += `\n\n👤 *Passageiros:*\n${passageiros}`
     if (telefones) msg += `\n📞 *Telefones:*\n${telefones}`
 
     const enderecoEmbarque = [c.rua, c.numero].filter(Boolean).join(', ')
@@ -3393,6 +3424,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
     if (filtroRotaId) list = list.filter(ag => ag.rota_id === filtroRotaId)
     return list
   })()
+  const fichaDeCarga = !!corridaFicha && !corridaFicha.passageiro1_nome && tipoOperacao !== 'rota_fixa' && ehVanCargo(corridaFicha.veiculo_atribuido)
   const eAtivo = (s: string) => s !== 'cancelada' && s !== 'concluida'
   // Sort defensivo — garante que ATIVAS aparecem antes de CONCLUÍDAS/CANCELADAS,
   // ordenadas por data_hora asc dentro de cada grupo. Isso protege contra
@@ -3736,6 +3768,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                             </span>
                           )}
                         </div>
+                        {c.nome_servico && <p className="text-sm font-bold break-words" style={{ color: '#0F6E56' }}>{c.nome_servico}</p>}
                         {temVolta ? (
                           <>
                             <p className="text-sm font-semibold text-gray-800 truncate">
@@ -3867,6 +3900,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                           </span>
                         )}
                       </div>
+                      {ida.nome_servico && <p className="text-sm font-bold break-words" style={{ color: '#0F6E56' }}>{ida.nome_servico}</p>}
                       <p className="text-sm font-semibold text-gray-800 truncate">
                         ↗ {trajeto(ida.origem, ida.destino)}
                       </p>
@@ -4114,6 +4148,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
             atendimento={{
               numero: num,
               tipo_servico: c.tipo_servico,
+              nome_servico: c.nome_servico,
+              carga: c.carga_descricao || (ehVanCargo(c.veiculo_atribuido) && passageiros.length === 0 ? 'A confirmar' : null),
               subtitulo_servico: null,
               embarque: ehPorTempo(c.tipo_servico)
                 ? [[c.rua, c.numero].filter(Boolean).join(', '), c.complemento, [c.bairro, c.municipio].filter(Boolean).join(' - ')].filter(Boolean).join(', ') || null
@@ -4189,6 +4225,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
             atendimento={{
               numero: num,
               tipo_servico: c.tipo_servico,
+              nome_servico: c.nome_servico,
               origem: c.origem,
               destino: c.destino,
               data_hora: c.data_hora,
@@ -4580,6 +4617,9 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                   )
                 })()}
               </div>
+              {corridaFicha.nome_servico && (
+                <p className="text-lg font-bold break-words" style={{ color: '#0F6E56' }}>{corridaFicha.nome_servico}</p>
+              )}
               {(() => {
                 const ts = corridaFicha.tipo_servico
                 const trajetosArr = Array.isArray(corridaFicha.trajetos) ? corridaFicha.trajetos : []
@@ -5177,10 +5217,15 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
             </div>
 
             {/* Passageiro 1 — quem efetivamente viaja (pode ser diferente do responsável) */}
-            {(corridaFicha.passageiro1_nome || corridaFicha.rua || corridaFicha.rua_desembarque || corridaFicha.numero_voo) && (
+            {(corridaFicha.passageiro1_nome || corridaFicha.rua || corridaFicha.rua_desembarque || corridaFicha.numero_voo || corridaFicha.carga_descricao || fichaDeCarga) && (
               <div className="bg-white rounded-2xl p-4 border border-gray-100 flex flex-col gap-2">
-                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">🧍 Passageiro 1</p>
-                {corridaFicha.passageiro1_nome ? (
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">{fichaDeCarga ? '📦 Carga' : '🧍 Passageiro 1'}</p>
+                {(corridaFicha.carga_descricao || fichaDeCarga) && (
+                  <p className="text-sm font-semibold text-gray-800 whitespace-pre-wrap break-words">
+                    {fichaDeCarga ? '' : '📦 '}{corridaFicha.carga_descricao || 'Ainda não informada. Toque em Editar para escrever o que vai ser levado.'}
+                  </p>
+                )}
+                {fichaDeCarga ? null : corridaFicha.passageiro1_nome ? (
                   <p className="text-sm font-semibold text-gray-800">👤 {corridaFicha.passageiro1_nome}</p>
                 ) : (
                   // Antes caía no nome do solicitante, o que fazia parecer que
@@ -6028,6 +6073,15 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 📋 <span className="font-bold">Cópia do atendimento {duplicandoDe}.</span>{' '}
                 Escolha a nova data e horário{form.ida_volta ? ' da ida e da volta' : ''} e confira passageiro e voo antes de salvar. O atendimento original não muda.
               </div>
+            )}
+
+            {tipoOperacao !== 'rota_fixa' && (
+              <Campo label="Nome do serviço (opcional)">
+                <input value={form.nome_servico} maxLength={80}
+                  onChange={e => setForm(f => ({ ...f, nome_servico: e.target.value }))}
+                  placeholder="Ex: Show da banda em Recife" className="campo-input" />
+                <p className="text-xs text-gray-600 mt-1">O motorista também vê este nome.</p>
+              </Campo>
             )}
 
             <Campo label="Tipo de serviço">
@@ -6978,6 +7032,20 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
             {/* Passageiro 1 (só transfer) — quem efetivamente viaja, ficha própria e obrigatória */}
             {tipoOperacao !== 'rota_fixa' && (
               <div className="rounded-2xl p-4 border-2 flex flex-col gap-3" style={{ borderColor: '#9FE1CB', background: '#fff' }}>
+                {(formDeCarga || form.carga_descricao) && (
+                  <Campo label="📦 O que vai ser levado">
+                    <textarea value={form.carga_descricao} rows={2} maxLength={500}
+                      onChange={e => setForm(f => ({ ...f, carga_descricao: e.target.value }))}
+                      placeholder="Ex: som, instrumentos e malas" className="campo-input" />
+                  </Campo>
+                )}
+                {formDeCarga && semPassageiroNoForm && (
+                  <button type="button" onClick={() => setForm(f => ({ ...f, com_passageiro: true }))}
+                    className="text-sm font-semibold text-left py-1" style={{ color: '#0F6E56' }}>
+                    + Também vai passageiro
+                  </button>
+                )}
+                {!(formDeCarga && semPassageiroNoForm) && <>
                 <p className="text-sm font-semibold text-gray-700">🧍 Dados do Passageiro 1</p>
                 <Campo label="Nome completo *">
                   <input value={form.passageiro1_nome}
@@ -6994,6 +7062,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                     onChange={e => setForm(f => ({ ...f, numero_voo: e.target.value }))}
                     placeholder="Ex: G3 1234 (opcional)" className="campo-input" />
                 </Campo>
+                </>}
 
                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mt-1">📍 Endereço de embarque <span className="normal-case font-normal">(opcional)</span></p>
                 <div style={{ display: 'grid', gridTemplateColumns: '70% 30%', gap: '8px' }}>
@@ -7139,7 +7208,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
             )}
 
             {/* Mais passageiros (só transfer) — repetível */}
-            {tipoOperacao !== 'rota_fixa' && (
+            {tipoOperacao !== 'rota_fixa' && !(formDeCarga && semPassageiroNoForm) && (
               <div className="bg-white rounded-2xl p-4 border border-gray-100 flex flex-col gap-3">
                 <div className="flex items-center justify-between w-full">
                   <span className="text-sm font-semibold text-gray-700">👥 Mais passageiros</span>
