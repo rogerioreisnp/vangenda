@@ -83,7 +83,7 @@ export function linhasDoExtra(base: Record<string, any>[], e: VeiculoExtra, o: {
 }
 
 /** Erro em português, ou null. `numero` é como o gestor vê o veículo (2, 3...). */
-export function erroNoExtra(e: VeiculoExtra, numero: number, temVolta: boolean, valorUnico: boolean): string | null {
+export function erroNoExtra(e: VeiculoExtra, numero: number | null, temVolta: boolean, valorUnico: boolean): string | null {
   const campos: [string, string, boolean][] = [
     ['o preço', e.preco, true], ['o preço da volta', temVolta && !valorUnico ? e.preco_volta : '', false],
     ['o repasse', e.motorista_id ? e.repasse : '', false], ['o repasse da volta', e.motorista_id && temVolta ? e.repasse_volta : '', false],
@@ -91,7 +91,7 @@ export function erroNoExtra(e: VeiculoExtra, numero: number, temVolta: boolean, 
   for (const [nome, valor, obrigatorio] of campos) {
     if (!valor.trim() && !obrigatorio) continue
     const n = lerValor(valor)
-    if (isNaN(n) || n < 0) return `Veículo ${numero}: confira ${nome}. Exemplo: 1.200,00`
+    if (isNaN(n) || n < 0) return `${numero ? `Veículo ${numero}: confira` : 'Confira'} ${nome}. Exemplo: 1.200,00`
   }
   return null
 }

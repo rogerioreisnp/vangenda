@@ -3,7 +3,7 @@ import { fotosDoVeiculo, nomeVeiculo, type VeiculoFrota } from '@/lib/fotos-veic
 import FotosVeiculo from '@/components/FotosVeiculo'
 import { ehVanCargo, nomeComTipo } from '@/lib/tipo-veiculo'
 import VeiculosExtras from '@/components/VeiculosExtras'
-import { erroNoExtra, juntarPorGrupo, linhasDoExtra, valoresDoExtra, type VeiculoExtra } from '@/lib/veiculos-servico'
+import { erroNoExtra, juntarPorGrupo, linhasDoExtra, valoresDoExtra, VEICULO_EXTRA_VAZIO, type VeiculoExtra } from '@/lib/veiculos-servico'
 import { dividirPago, jaPago, pagamentoJunto, reais, seloPagamento, voltaSemPreco } from '@/lib/pagamento-corrida'
 import { repasseTotal, visaoDoSegundo } from '@/lib/segundo-motorista'
 import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
@@ -1820,8 +1820,8 @@ export default function AgendamentosPage() {
     }))
   }
 
-  // Mais um veículo para um serviço já criado: mesma data e cliente, e em branco
-  // o que é de cada veículo.
+  // Mais um veículo para um serviço já criado. A tela mostra só o cartão do
+  // veículo novo; o resto do formulário segue preenchido por baixo e serve de base.
   function abrirNovoVeiculo(c: Corrida, volta: Corrida | null) {
     abrirEditar(c, volta?.id)
     setCorridaEditando(null)
@@ -1831,7 +1831,7 @@ export default function AgendamentosPage() {
       ...f,
       motorista_id: '', motorista_id_volta: '', veiculo: '', tem_motorista2: false, motorista2_id: '',
       valor_repasse_motorista: '', valor_repasse_volta: '', valor_repasse2: '', valor_repasse2_volta: '', pagador_repasse: 'empresa',
-      preco: '', preco_volta: '', carga_descricao: '', com_passageiro: false,
+      preco: '0', preco_volta: '0', carga_descricao: '', com_passageiro: false, veiculos_extras: [{ ...VEICULO_EXTRA_VAZIO }],
       passageiro1_nome: '', passageiro1_telefone: '', numero_voo: '', passageiros_adicionais: [], paradas_atendimento: [],
       km_inicial: '', km_final: '', km_inicial_volta: '', km_final_volta: '',
       status_pagamento: 'a_receber', valor_recebido: '', data_pagamento: '', sinal_data: '',
@@ -1839,6 +1839,7 @@ export default function AgendamentosPage() {
   }
 
   const extrasDoForm = corridaEditando || tipoOperacao === 'rota_fixa' ? [] : form.veiculos_extras
+  const motoristasEmOrdem = (() => { const g = agruparFavoritos(motoristasOpcoes, m => m.nome); return [...g.favoritos, ...g.demais] })()
   const valoresExtras = () => extrasDoForm.flatMap(e => valoresDoExtra(e, form.ida_volta, valorUnico))
 
   function selecionarRota(rotaId: string) {
@@ -1976,7 +1977,7 @@ export default function AgendamentosPage() {
       if (texto.trim() && isNaN(lerValor(texto))) { setErro(`${nome} inválido. Exemplo: 1.200,00`); return }
     }
     for (let i = 0; i < extrasDoForm.length; i++) {
-      const erroExtra = erroNoExtra(extrasDoForm[i], i + 2, form.ida_volta, valorUnico)
+      const erroExtra = erroNoExtra(extrasDoForm[i], servicoAlvo ? null : i + 2, form.ida_volta, valorUnico)
       if (erroExtra) { setErro(erroExtra); return }
     }
     // Ninguém dirige dois veículos na mesma hora.
@@ -2558,6 +2559,8 @@ export default function AgendamentosPage() {
         })
         registros.push(...(linhas as any[]))
       })
+      // Vindo da ficha, o primeiro veículo já existe: grava só o novo.
+      if (servicoAlvo) registros.splice(0, porVeiculo)
       if (servicoAlvo || extrasDoForm.length > 0) {
         const grupoId = servicoAlvo?.grupo_id ?? novoParId()
         registros.forEach(r => { (r as any).grupo_id = grupoId })
@@ -2620,7 +2623,7 @@ export default function AgendamentosPage() {
       // sao atendimentos em horarios diferentes, cada um merece seu aviso).
       ;(inseridos || []).forEach((reg: any) => { if (reg?.id) agendarLembrete(reg.id) })
 
-      if (form.rota_id === 'manual' && !(ehServicoDispose(form.tipo_servico) && !destinoDoForm())) {
+      if (!servicoAlvo && form.rota_id === 'manual' && !(ehServicoDispose(form.tipo_servico) && !destinoDoForm())) {
         setRotaManualParaSalvar({ origem: form.origem.trim(), destino: form.destino.trim(), preco })
       }
     }
@@ -6284,8 +6287,13 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
             {servicoAlvo && !corridaEditando && (
               <div className="rounded-xl p-3 text-xs leading-relaxed" style={{ background: '#E1F5EE', color: '#085041' }}>
                 🚐 <span className="font-bold">Novo veículo do serviço {servicoAlvo.nome}.</span>{' '}
-                Data, local e cliente já vieram preenchidos. Escolha motorista, veículo e preço. Os outros veículos não mudam.
+                Data, local e cliente são os mesmos.
               </div>
+            )}
+            {servicoAlvo && !corridaEditando && (
+              <VeiculosExtras solo itens={form.veiculos_extras} onChange={veiculos_extras => setForm(f => ({ ...f, veiculos_extras }))}
+                motoristas={motoristasEmOrdem} veiculosPara={veiculosParaEscolher}
+                temVolta={form.ida_volta} valorUnico={valorUnico} porTempo={ehPorTempo(form.tipo_servico)} totalPrimeiro={0} />
             )}
 
             {duplicandoDe && !corridaEditando && (
@@ -6295,6 +6303,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               </div>
             )}
 
+            {!servicoAlvo && <>
             {tipoOperacao !== 'rota_fixa' && (
               <Campo label="Nome do serviço (opcional)">
                 <input value={form.nome_servico} maxLength={80}
@@ -7772,9 +7781,9 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 onUsar={(preco, volta) => setForm(f => ({ ...f, preco, preco_volta: volta ?? f.preco_volta }))} />
             )}
 
-            {!corridaEditando && tipoOperacao !== 'rota_fixa' && form.tipo_servico !== 'fretamento' && form.tipo_servico !== 'excursao' && (
+            {!corridaEditando && !servicoAlvo && tipoOperacao !== 'rota_fixa' && form.tipo_servico !== 'fretamento' && form.tipo_servico !== 'excursao' && (
               <VeiculosExtras itens={form.veiculos_extras} onChange={veiculos_extras => setForm(f => ({ ...f, veiculos_extras }))}
-                motoristas={agruparFavoritos(motoristasOpcoes, m => m.nome).favoritos.concat(agruparFavoritos(motoristasOpcoes, m => m.nome).demais)}
+                motoristas={motoristasEmOrdem}
                 veiculosPara={veiculosParaEscolher} temVolta={form.ida_volta} valorUnico={valorUnico} porTempo={ehPorTempo(form.tipo_servico)}
                 totalPrimeiro={(() => { const t = totaisDoForm(); return (t.ida || 0) + (t.volta || 0) })()} />
             )}
@@ -7946,6 +7955,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               </div>
             )}
 
+            </>}
+
             {erro && (
               <div className="rounded-xl px-4 py-3 text-sm border"
                 style={{ background: '#FEF2F2', borderColor: '#FECACA', color: '#B91C1C' }}>
@@ -7953,7 +7964,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               </div>
             )}
 
-            {rotaManual && !corridaEditando && (
+            {rotaManual && !corridaEditando && !servicoAlvo && (
               <div className="rounded-xl px-4 py-3 text-xs"
                 style={{ background: '#FAEEDA', color: '#854F0B' }}>
                 💡 Rota manual: após confirmar, você poderá salvar essa rota para usar novamente.
@@ -7967,6 +7978,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 ? 'Salvando...'
                 : corridaEditando
                   ? 'Salvar alterações'
+                  : servicoAlvo
+                    ? '✓ Adicionar este veículo'
                   : extrasDoForm.length > 0
                     ? `✓ Confirmar ${extrasDoForm.length + 1} veículos`
                   : form.ida_volta

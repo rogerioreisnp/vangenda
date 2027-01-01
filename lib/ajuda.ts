@@ -225,8 +225,8 @@ export const DUVIDAS: Duvida[] = [
     busca: 'duas tres vans mais de um carro grupo evento banda comboio adicionar veiculo',
     passos: [
       'Crie o atendimento normalmente, com o primeiro veículo.',
-      'Depois do preço, toque em "+ Adicionar veículo".',
-      'Escolha motorista, veículo e preço. Se o horário ou o local for outro, abra "Horário ou local diferente".',
+      'Depois do preço, toque em "+ Adicionar outro veículo".',
+      'Escolha motorista, veículo e preço. Se o horário, o local ou o repasse for outro, abra "Mais detalhes".',
       'Repita para quantos veículos precisar e confirme.',
       'Na lista, eles aparecem juntos, com o valor total. Cada motorista vê só o serviço dele.',
     ],
