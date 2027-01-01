@@ -2,6 +2,8 @@
 import { fotosDoVeiculo, nomeVeiculo, type VeiculoFrota } from '@/lib/fotos-veiculo'
 import FotosVeiculo from '@/components/FotosVeiculo'
 import { ehVanCargo, nomeComTipo } from '@/lib/tipo-veiculo'
+import VeiculosExtras from '@/components/VeiculosExtras'
+import { erroNoExtra, juntarPorGrupo, linhasDoExtra, valoresDoExtra, type VeiculoExtra } from '@/lib/veiculos-servico'
 import { dividirPago, jaPago, pagamentoJunto, reais, seloPagamento, voltaSemPreco } from '@/lib/pagamento-corrida'
 import { repasseTotal, visaoDoSegundo } from '@/lib/segundo-motorista'
 import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
@@ -135,6 +137,9 @@ type Corrida = {
   // Vínculo explícito do par ida-volta. As duas linhas criadas juntas
   // compartilham o mesmo par_id. Null em registros anteriores à migration.
   par_id: string | null
+  // Vários veículos no mesmo serviço: uma linha por veículo (e por trecho), com
+  // o mesmo grupo_id. Null = atendimento de um veículo só.
+  grupo_id: string | null
   motoristas_empresa: { nome: string } | null
   numero_voo: string | null
   nome_passageiro2: string | null
@@ -295,6 +300,7 @@ type FormCorrida = {
   veiculo: string // só no atendimento novo; vazio = carro do motorista
   nome_servico: string
   carga_descricao: string
+  veiculos_extras: VeiculoExtra[] // só no atendimento novo
   com_passageiro: boolean // van cargo que também leva alguém: mostra os campos do passageiro
   observacoes: string
   // Lista dos anexos JA ENVIADOS pra storage (array de URLs). O form sobe o
@@ -361,6 +367,7 @@ const FORM_VAZIO: FormCorrida = {
   veiculo: '',
   nome_servico: '',
   carga_descricao: '',
+  veiculos_extras: [],
   com_passageiro: false,
   observacoes: '',
   anexos_observacoes_urls: [],
@@ -783,7 +790,7 @@ function agruparPares(corridas: Corrida[]): CorridaAgrupada[] {
 // a query inicial de carregarDados usa e o useEffect de "buscar passado
 // sob demanda" tambem — e tem que ser o mesmo string em ambos pra os
 // registros baterem.
-const COLS_CORRIDAS = 'id, nome_servico, carga_descricao, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, sinal_valor, sinal_data, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, embarcado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra, paradas_atendimento, pagador_repasse, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
+const COLS_CORRIDAS = 'id, grupo_id, nome_servico, carga_descricao, rota_id, cliente_id, origem, destino, data_hora, created_at, cliente_nome, cliente_telefone, email_solicitante, passageiro1_nome, passageiro1_telefone, valor, status, motorista_id, tipo_servico, forma_pagamento, status_pagamento, valor_recebido, data_pagamento, sinal_valor, sinal_data, data_prevista_pagamento, valor_repasse_motorista, repasse_status, repasse_data_pago, repasse_forma_pagamento, observacoes, motoristas_empresa(nome), numero_voo, nome_passageiro2, telefone_passageiro2, retorno_data, retorno_horario, retorno_origem, retorno_destino, numero_reserva, quantidade_bagagem, passageiros_adicionais, rua, numero, bairro, municipio, cep, referencia, complemento, rua_desembarque, numero_desembarque, bairro_desembarque, municipio_desembarque, cep_desembarque, referencia_desembarque, complemento_desembarque, data_hora_termino, trajetos, km_inicial, km_final, iniciado_em, embarcado_em, finalizado_em, observacao_motorista, anexo_motorista_url, anexos_motorista_urls, veiculo_atribuido, anexo_observacoes_url, anexos_observacoes_urls, par_id, quantidade_passageiros, motorista_visto_em, motorista_confirmado_em, excedentes, minutos_parada, minutos_hora_extra, paradas_atendimento, pagador_repasse, motorista2_id, valor_repasse_motorista2, repasse2_status, repasse2_data_pago, repasse2_forma_pagamento'
 
 export default function AgendamentosPage() {
   const searchParams = useSearchParams()
@@ -1169,6 +1176,10 @@ export default function AgendamentosPage() {
   // Numero do atendimento de origem quando o form foi aberto pelo "Duplicar"
   // (so pra mostrar o aviso no topo do form). null = novo ou edicao.
   const [duplicandoDe, setDuplicandoDe] = useState<string | null>(null)
+  // "+ Adicionar outro veículo" na ficha: o que for salvo entra no serviço deste atendimento.
+  const [servicoAlvo, setServicoAlvo] = useState<{ ids: string[]; grupo_id: string | null; nome: string } | null>(null)
+  // Cancelar um veículo de um serviço com vários pergunta se é só ele ou todos.
+  const [cancelarVeiculo, setCancelarVeiculo] = useState<{ ids: string[]; todos: string[]; qtd: number; soIda?: string } | null>(null)
   const [modalAgAberto, setModalAgAberto] = useState(false)
   const [formAg, setFormAg] = useState<FormAgPassageiro>(FORM_AG_VAZIO)
   const [trechosRF, setTrechosRF] = useState<{ nome: string; preco: number }[]>([])
@@ -1561,6 +1572,7 @@ export default function AgendamentosPage() {
     setCorridaEditando(null)
     setVoltaIdEditando(null)
     setDuplicandoDe(null)
+    setServicoAlvo(null)
     setForm(FORM_VAZIO)
     setEnderecosClienteForm([])
     setErro('')
@@ -1687,10 +1699,12 @@ export default function AgendamentosPage() {
     setCorridaEditando(c)
     setVoltaIdEditando(voltaId ?? null)
     setDuplicandoDe(null)
+    setServicoAlvo(null)
     setForm({
       tipo_servico: c.tipo_servico || 'transfer',
       nome_servico: c.nome_servico || '',
       carga_descricao: c.carga_descricao || '',
+      veiculos_extras: [],
       com_passageiro: !!c.passageiro1_nome,
       rota_id: rotaExiste ? c.rota_id! : 'manual',
       origem: c.origem,
@@ -1805,6 +1819,27 @@ export default function AgendamentosPage() {
       status_pagamento: 'a_receber', valor_recebido: '', data_pagamento: '', sinal_data: '', data_prevista_pagamento: '',
     }))
   }
+
+  // Mais um veículo para um serviço já criado: mesma data e cliente, e em branco
+  // o que é de cada veículo.
+  function abrirNovoVeiculo(c: Corrida, volta: Corrida | null) {
+    abrirEditar(c, volta?.id)
+    setCorridaEditando(null)
+    setVoltaIdEditando(null)
+    setServicoAlvo({ ids: [c.id, ...(volta ? [volta.id] : [])], grupo_id: c.grupo_id, nome: c.nome_servico || `#${c.numero_reserva || c.id.slice(-5).toUpperCase()}` })
+    setForm(f => ({
+      ...f,
+      motorista_id: '', motorista_id_volta: '', veiculo: '', tem_motorista2: false, motorista2_id: '',
+      valor_repasse_motorista: '', valor_repasse_volta: '', valor_repasse2: '', valor_repasse2_volta: '', pagador_repasse: 'empresa',
+      preco: '', preco_volta: '', carga_descricao: '', com_passageiro: false,
+      passageiro1_nome: '', passageiro1_telefone: '', numero_voo: '', passageiros_adicionais: [], paradas_atendimento: [],
+      km_inicial: '', km_final: '', km_inicial_volta: '', km_final_volta: '',
+      status_pagamento: 'a_receber', valor_recebido: '', data_pagamento: '', sinal_data: '',
+    }))
+  }
+
+  const extrasDoForm = corridaEditando || tipoOperacao === 'rota_fixa' ? [] : form.veiculos_extras
+  const valoresExtras = () => extrasDoForm.flatMap(e => valoresDoExtra(e, form.ida_volta, valorUnico))
 
   function selecionarRota(rotaId: string) {
     if (rotaId === 'manual') {
@@ -1940,6 +1975,22 @@ export default function AgendamentosPage() {
     ]) {
       if (texto.trim() && isNaN(lerValor(texto))) { setErro(`${nome} inválido. Exemplo: 1.200,00`); return }
     }
+    for (let i = 0; i < extrasDoForm.length; i++) {
+      const erroExtra = erroNoExtra(extrasDoForm[i], i + 2, form.ida_volta, valorUnico)
+      if (erroExtra) { setErro(erroExtra); return }
+    }
+    // Ninguém dirige dois veículos na mesma hora.
+    const naHora = new Map<string, number>()
+    const escala: [string, string, number][] = [
+      [form.motorista_id, form.horario, 1], [usa2 ? form.motorista2_id : '', form.horario, 1],
+      ...extrasDoForm.map((e, i): [string, string, number] => [e.motorista_id, e.horario || form.horario, i + 2]),
+    ]
+    if (extrasDoForm.length > 0) for (const [mot, hora, n] of escala) {
+      if (!mot) continue
+      const outro = naHora.get(`${mot} ${hora}`)
+      if (outro) { setErro(`O mesmo motorista está nos veículos ${outro} e ${n}, no mesmo horário.`); return }
+      naHora.set(`${mot} ${hora}`, n)
+    }
     // Sinal: o campo é o total que o cliente pagou. Divide entre ida e volta na
     // proporção de cada uma — copiar o valor cheio para as duas contava em dobro
     // e mostrava "Pago" (Júnior, 2026-12-24). Se nada mudou, `partes` fica null
@@ -1949,14 +2000,15 @@ export default function AgendamentosPage() {
       const recebido = lerValor(form.valor_recebido)
       if (!(recebido > 0)) { setErro('Escreva quanto o cliente já pagou, ou mude o status para "A receber".'); return }
       const totais = totaisDoForm()
-      const totalPar = totais.ida + (totais.volta ?? 0)
+      const extras = valoresExtras()
+      const totalPar = totais.ida + (totais.volta ?? 0) + extras.reduce((s, v) => s + v, 0)
       if (recebido >= totalPar) { setErro(`O cliente pagou ${reais(recebido)} e o total é ${reais(totalPar)}. Se já pagou tudo, mude o status para "Recebido".`); return }
       const v = voltaIdEditando ? corridas.find(x => x.id === voltaIdEditando) : null
       const nadaMudou = corridaEditando?.status_pagamento === 'parcial'
         && form.valor_recebido === recebidoNoForm(corridaEditando, v)
         && totais.ida === Number(corridaEditando.valor)
         && (totais.volta == null || totais.volta === Number(v?.valor))
-      if (!nadaMudou) partes = dividirPago(totais.volta != null ? [totais.ida, totais.volta] : [totais.ida], recebido)
+      if (!nadaMudou) partes = dividirPago([totais.ida, ...(totais.volta != null ? [totais.volta] : []), ...extras], recebido)
     }
     if (!corridaEditando && form.ida_volta) {
       if (!form.horario_retorno) { setErro('Horário de retorno é obrigatório'); return }
@@ -2190,6 +2242,17 @@ export default function AgendamentosPage() {
         const novoTs = new Date(novoDataHora).getTime()
         if (novoTs > Date.now()) {
           updateFields.status = 'confirmada'
+        }
+      }
+      // O serviço e quem contratou são os mesmos em todos os veículos.
+      if (corridaEditando.grupo_id) {
+        const doServico = {
+          nome_servico: camposComuns.nome_servico, cliente_nome: camposComuns.cliente_nome, cliente_id: camposComuns.cliente_id,
+          cliente_telefone: camposComuns.cliente_telefone, email_solicitante: camposComuns.email_solicitante,
+        }
+        if (Object.entries(doServico).some(([k, v]) => (v || null) !== ((corridaEditando as any)[k] || null))) {
+          const { error: erroGrupo } = await supabase.from('corridas_empresa').update(doServico).eq('grupo_id', corridaEditando.grupo_id)
+          if (erroGrupo) { setErro('Erro ao salvar: ' + erroGrupo.message); setSalvando(false); return }
         }
       }
       // Se e edicao de corrida do link publico com ida-volta (uma so linha
@@ -2477,6 +2540,35 @@ export default function AgendamentosPage() {
         } as any)
       }
 
+      // Cada veículo a mais vira a sua própria ida (e volta), ligada pelo grupo_id.
+      const porVeiculo = registros.length
+      const primeiros = [...registros]
+      extrasDoForm.forEach((e, i) => {
+        const mot = motoristasOpcoes.find(m => m.id === e.motorista_id)
+        const linhas = linhasDoExtra(primeiros, e, {
+          parId: criaPar ? novoParId() : null, valorUnico, porTempo: ehPorTempo(form.tipo_servico),
+          veiculo: e.veiculo || veiculosDoMotorista(e.motorista_id)[0] || null,
+          pctRepasse: mot && mot.modo_repasse !== 'valor_fixo' ? mot.percentual_repasse : null,
+          passageiroPadrao: preencherPassageiroAuto
+            ? { nome: form.cliente_nome.trim() || null, telefone: form.cliente_telefone.trim() || null }
+            : { nome: null, telefone: null },
+        }).map((l, trecho) => {
+          const parte = partes?.[porVeiculo * (i + 1) + trecho] ?? 0
+          return { ...l, valor_recebido: form.status_pagamento === 'recebido' ? l.valor : parte, ...camposSinal(parte) }
+        })
+        registros.push(...(linhas as any[]))
+      })
+      if (servicoAlvo || extrasDoForm.length > 0) {
+        const grupoId = servicoAlvo?.grupo_id ?? novoParId()
+        registros.forEach(r => { (r as any).grupo_id = grupoId })
+        if (servicoAlvo && !servicoAlvo.grupo_id) {
+          const { error: erroGrupo } = await supabase.from('corridas_empresa').update({ grupo_id: grupoId }).in('id', servicoAlvo.ids)
+          if (erroGrupo) { setErro('Erro ao salvar: ' + erroGrupo.message); setSalvando(false); return }
+          // Se o salvar abaixo falhar, a nova tentativa usa o mesmo grupo.
+          setServicoAlvo({ ...servicoAlvo, grupo_id: grupoId })
+        }
+      }
+
       const { data: inseridos, error } = await supabase
         .from('corridas_empresa').insert(registros).select('id, motorista_id, origem, destino, data_hora, tipo_servico')
 
@@ -2490,7 +2582,7 @@ export default function AgendamentosPage() {
       // Volta (segundo registro) só notifica se o motorista dela é DIFERENTE —
       // par com o mesmo motorista evita 2 pushes consecutivos do mesmo cara.
       const idaInserida = inseridos?.[0]
-      const voltaInserida = inseridos?.[1]
+      const voltaInserida = criaPar ? inseridos?.[1] : undefined
       if (idaInserida?.motorista_id) {
         notificarMotoristaAtribuido(
           idaInserida.motorista_id as string,
@@ -2516,6 +2608,13 @@ export default function AgendamentosPage() {
           voltaInserida.data_hora as string,
           voltaInserida.tipo_servico as string | null,
         )
+      }
+      // Motoristas dos outros veículos: um aviso para cada um.
+      const jaAvisados = new Set([idaInserida?.motorista_id, camposComuns.motorista2_id, voltaInserida?.motorista_id])
+      for (const r of (inseridos || []).slice(porVeiculo)) {
+        if (!r.motorista_id || jaAvisados.has(r.motorista_id)) continue
+        jaAvisados.add(r.motorista_id)
+        notificarMotoristaAtribuido(r.motorista_id, r.id, r.origem, r.destino, r.data_hora, r.tipo_servico)
       }
       // Agenda lembrete pra cada registro criado (ida e, se houver, volta —
       // sao atendimentos em horarios diferentes, cada um merece seu aviso).
@@ -2633,6 +2732,18 @@ export default function AgendamentosPage() {
     // Cancela os lembretes agendados — sem isso o motorista receberia aviso
     // de um atendimento que nao existe mais.
     ids.forEach(id => agendarLembrete(id))
+  }
+
+  const doMesmoServico = (c: Corrida) => c.grupo_id ? corridas.filter(x => x.grupo_id === c.grupo_id) : []
+
+  // Devolve true se abriu a pergunta "só este ou todos".
+  function perguntarQuaisCancelar(ids: string[], soIda?: string): boolean {
+    const alvo = corridas.find(c => c.id === ids[0])
+    const abertos = alvo ? doMesmoServico(alvo).filter(c => c.status === 'confirmada' || c.status === 'pendente') : []
+    // O outro trecho do mesmo veículo não conta como outro veículo.
+    if (!alvo || !abertos.some(c => !ids.includes(c.id) && !saoParIdaVolta(alvo, c))) return false
+    setCancelarVeiculo({ ids, todos: Array.from(new Set([...ids, ...abertos.map(c => c.id)])), qtd: agruparPares(abertos).length, soIda })
+    return true
   }
 
   // Adiciona um trajeto na corrida aberta na ficha, salvando na hora no
@@ -3724,7 +3835,12 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
         )}
         {corridasFiltradas.length > 0 && (
           <div className="flex flex-col gap-2">
-            {corridasAgrupadas.map(grupo => {
+            {juntarPorGrupo(corridasAgrupadas, g => g.tipo === 'simples' ? g.corrida.grupo_id : g.ida.grupo_id).map(bloco => {
+              // Conta o serviço inteiro, mesmo que o filtro esconda algum veículo.
+              const inteiro = bloco.grupo ? corridas.filter(c => c.grupo_id === bloco.grupo) : []
+              const veiculos = agruparPares(inteiro)
+              const varios = veiculos.length > 1 // o nome do serviço sai uma vez só, no alto
+              const cartoes = bloco.itens.map(grupo => {
 
               /* ── Card simples ── */
               if (grupo.tipo === 'simples') {
@@ -3768,7 +3884,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                             </span>
                           )}
                         </div>
-                        {c.nome_servico && <p className="text-sm font-bold break-words" style={{ color: '#0F6E56' }}>{c.nome_servico}</p>}
+                        {!varios && c.nome_servico && <p className="text-sm font-bold break-words" style={{ color: '#0F6E56' }}>{c.nome_servico}</p>}
                         {temVolta ? (
                           <>
                             <p className="text-sm font-semibold text-gray-800 truncate">
@@ -3812,6 +3928,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                         {c.cliente_telefone && (
                           <p className="text-xs text-gray-400 mt-0.5">📞 {c.cliente_telefone}</p>
                         )}
+                        {c.grupo_id && <p className="text-xs text-gray-600 mt-0.5 break-words">🚐 {c.veiculo_atribuido || 'Veículo a definir'}</p>}
                         {nomeMotorista && (
                           <p className="text-xs text-gray-400 mt-0.5">🚗 {nomeMotorista}</p>
                         )}
@@ -3836,7 +3953,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                           </button>
                         )}
                         {c.status === 'confirmada' && (
-                          <button onClick={e => { e.stopPropagation(); cancelarCorrida([c.id]) }}
+                          <button onClick={e => { e.stopPropagation(); if (!perguntarQuaisCancelar([c.id])) cancelarCorrida([c.id]) }}
                             className="px-2.5 py-1 rounded-lg text-[10px] font-medium"
                             style={{ background: '#FCEBEB', color: '#A32D2D' }}>
                             Cancelar
@@ -3900,7 +4017,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                           </span>
                         )}
                       </div>
-                      {ida.nome_servico && <p className="text-sm font-bold break-words" style={{ color: '#0F6E56' }}>{ida.nome_servico}</p>}
+                      {!varios && ida.nome_servico && <p className="text-sm font-bold break-words" style={{ color: '#0F6E56' }}>{ida.nome_servico}</p>}
                       <p className="text-sm font-semibold text-gray-800 truncate">
                         ↗ {trajeto(ida.origem, ida.destino)}
                       </p>
@@ -3940,6 +4057,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                       {ida.cliente_telefone && (
                         <p className="text-xs text-gray-400 mt-0.5">📞 {ida.cliente_telefone}</p>
                       )}
+                      {ida.grupo_id && <p className="text-xs text-gray-600 mt-0.5 break-words">🚐 {ida.veiculo_atribuido || 'Veículo a definir'}</p>}
                       {nomeMotorista && (
                         <p className="text-xs text-gray-400 mt-0.5">🚗 {nomeMotorista}</p>
                       )}
@@ -3957,7 +4075,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                         </button>
                       )}
                       {idsCancelar.length > 0 && (
-                        <button onClick={e => { e.stopPropagation(); cancelarCorrida(idsCancelar) }}
+                        <button onClick={e => { e.stopPropagation(); if (!perguntarQuaisCancelar(idsCancelar)) cancelarCorrida(idsCancelar) }}
                           className="px-2.5 py-1 rounded-lg text-[10px] font-medium"
                           style={{ background: '#FCEBEB', color: '#A32D2D' }}>
                           Cancelar
@@ -3979,6 +4097,29 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                       📋 Lista de passageiros
                     </button>
                   )}
+                </div>
+              )
+              })
+              if (!varios) return cartoes
+              const valem = inteiro.filter(c => c.status !== 'cancelada' && c.status !== 'recusada')
+              const qtd = agruparPares(valem).length, fora = veiculos.length - qtd
+              return (
+                <div key={`servico-${bloco.grupo}`} className="rounded-2xl p-2 flex flex-col gap-2" style={{ background: '#D5EFE5' }}>
+                  <div className="px-2 pt-1 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold break-words" style={{ color: '#085041' }}>
+                        🚐 {inteiro[0].nome_servico || inteiro[0].cliente_nome}
+                      </p>
+                      <p className="text-xs" style={{ color: '#085041' }}>
+                        {qtd} {qtd === 1 ? 'veículo' : 'veículos'} no mesmo serviço{fora > 0 ? ` · ${fora} ${fora === 1 ? 'cancelado' : 'cancelados'}` : ''}
+                        {cartoes.length < veiculos.length ? ` · mostrando ${cartoes.length}` : ''}
+                      </p>
+                    </div>
+                    <p className="text-sm font-bold flex-shrink-0" style={{ color: '#085041' }}>
+                      {reais(valem.reduce((s, c) => s + Number(c.valor), 0))}
+                    </p>
+                  </div>
+                  {cartoes}
                 </div>
               )
             })}
@@ -4503,6 +4644,34 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
         )
       })()}
 
+      {cancelarVeiculo && (
+        <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.45)' }}
+          onClick={() => setCancelarVeiculo(null)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="titulo-cancelar" onClick={e => e.stopPropagation()}
+            className="bg-white rounded-2xl p-5 w-full max-w-sm flex flex-col gap-3">
+            <p id="titulo-cancelar" className="text-base font-bold text-gray-800">Cancelar qual veículo?</p>
+            <p className="text-sm text-gray-600">
+              Este serviço tem {cancelarVeiculo.qtd} veículos em aberto. Os dados ficam salvos e você pode reativar depois.
+            </p>
+            {([...(cancelarVeiculo.soIda ? [['Só a ida deste veículo', [cancelarVeiculo.soIda]]] : []), ['Só este veículo', cancelarVeiculo.ids], [`Todos os ${cancelarVeiculo.qtd} veículos`, cancelarVeiculo.todos]] as [string, string[]][]).map(([texto, ids]) => (
+              <button key={texto} type="button"
+                onClick={async () => {
+                  setCancelarVeiculo(null)
+                  await cancelarCorrida(ids)
+                  setCorridaFicha(p => p && ids.includes(p.id) ? { ...p, status: 'cancelada' } : p)
+                  setVoltaDaFicha(p => p && ids.includes(p.id) ? { ...p, status: 'cancelada' } : p)
+                }}
+                className="w-full py-3 rounded-xl text-sm font-bold" style={{ background: '#FCEBEB', color: '#A32D2D' }}>
+                {texto}
+              </button>
+            ))}
+            <button type="button" onClick={() => setCancelarVeiculo(null)} className="w-full py-3 rounded-xl text-sm font-semibold text-gray-700 border border-gray-200">
+              Voltar, não cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Modal ficha de solicitação pendente (transfer) */}
       {modalFichaAberto && corridaFicha && (
         <div className="fixed inset-0 z-[60] flex flex-col" style={{ background: '#fff' }}>
@@ -4550,6 +4719,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                       {!eCancelada && !eConcluida && (
                         <button
                           onClick={async () => {
+                            if (perguntarQuaisCancelar([corridaFicha, voltaDaFicha].filter(c => c?.status === 'confirmada' || c?.status === 'pendente').map(c => c!.id), voltaDaFicha ? corridaFicha.id : undefined)) return
                             const msg = voltaDaFicha
                               ? 'Cancelar apenas a IDA? A volta continua como está — cancele ela separadamente se for o caso.'
                               : 'Cancelar este agendamento? Os dados ficam salvos e você pode reativar depois.'
@@ -5187,6 +5357,49 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 gastos={gastosFicha} percentuais={pctFicha}
                 onGastos={setGastosFicha} onPercentuais={setPctFicha} />
             )}
+
+            {/* Veículos do mesmo serviço (só transfer). */}
+            {tipoOperacao !== 'rota_fixa' && corridaFicha.tipo_servico !== 'fretamento' && corridaFicha.tipo_servico !== 'excursao' && (() => {
+              const todos = agruparPares(doMesmoServico(corridaFicha).sort((a, b) => a.data_hora.localeCompare(b.data_hora)))
+              const aberta = corridaFicha.status === 'confirmada' || corridaFicha.status === 'pendente' || corridaFicha.status === 'em_andamento'
+              if (todos.length < 2 && !aberta) return null
+              return (
+                <div className="bg-white rounded-2xl p-4 border border-gray-100 flex flex-col gap-2">
+                  {todos.length > 1 && (
+                    <>
+                      <p className="text-sm font-semibold text-gray-800">🚐 Veículos deste serviço ({todos.length})</p>
+                      {todos.map(g => {
+                        const x = g.tipo === 'par' ? g.ida : g.corrida
+                        const valor = g.tipo === 'par' ? Number(g.ida.valor) + Number(g.volta.valor) : Number(x.valor)
+                        const esta = x.id === corridaFicha.id || (g.tipo === 'par' && g.volta.id === corridaFicha.id)
+                        const corS = STATUS_COR[x.status] ?? STATUS_COR.confirmada
+                        return (
+                          <button key={x.id} type="button" disabled={esta} onClick={() => abrirFicha(x)}
+                            className="w-full text-left rounded-xl p-3 border"
+                            style={esta ? { background: '#E1F5EE', borderColor: '#9FE1CB' } : { background: '#F9FAFB', borderColor: '#e5e7eb' }}>
+                            <span className="flex items-start justify-between gap-2">
+                              <span className="text-sm font-semibold text-gray-800 break-words min-w-0">{x.veiculo_atribuido || 'Veículo a definir'}</span>
+                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0" style={{ background: corS.bg, color: corS.text }}>{corS.label}</span>
+                            </span>
+                            <span className="block text-xs text-gray-600 mt-1">
+                              {x.motoristas_empresa?.nome || 'Sem motorista'} · {x.data_hora.slice(8, 10)}/{x.data_hora.slice(5, 7)} às {x.data_hora.slice(11, 16)} · {reais(valor)}
+                            </span>
+                            <span className="block text-xs font-semibold mt-1" style={{ color: '#0F6E56' }}>{esta ? 'Você está nesta ficha' : 'Abrir ficha ›'}</span>
+                          </button>
+                        )
+                      })}
+                    </>
+                  )}
+                  {aberta && (
+                    <button type="button"
+                      onClick={() => { const c = corridaFicha, v = voltaDaFicha; setModalFichaAberto(false); abrirNovoVeiculo(c, v) }}
+                      className="w-full py-3 rounded-xl text-sm font-semibold border border-dashed" style={{ color: '#0F6E56', borderColor: '#9FE1CB' }}>
+                      + Adicionar outro veículo a este serviço
+                    </button>
+                  )}
+                </div>
+              )
+            })()}
 
             {/* Responsável pela solicitação */}
             <div className="bg-white rounded-2xl p-4 border border-gray-100 flex flex-col gap-2">
@@ -6062,11 +6275,18 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
           <div style={{ background: '#0F6E56' }} className="px-4 pt-12 pb-4 flex items-center gap-3 flex-shrink-0">
             <button onClick={() => setModalAberto(false)} style={{ color: '#9FE1CB' }} className="text-2xl">‹</button>
             <p style={{ color: '#E1F5EE' }} className="text-sm font-semibold">
-              {corridaEditando ? 'Editar atendimento' : duplicandoDe ? 'Duplicar atendimento' : 'Novo atendimento'}
+              {corridaEditando ? 'Editar atendimento' : servicoAlvo ? 'Adicionar veículo ao serviço' : duplicandoDe ? 'Duplicar atendimento' : 'Novo atendimento'}
             </p>
           </div>
 
           <div className="flex-1 overflow-y-auto px-4 pt-4 pb-20 flex flex-col gap-3">
+
+            {servicoAlvo && !corridaEditando && (
+              <div className="rounded-xl p-3 text-xs leading-relaxed" style={{ background: '#E1F5EE', color: '#085041' }}>
+                🚐 <span className="font-bold">Novo veículo do serviço {servicoAlvo.nome}.</span>{' '}
+                Data, local e cliente já vieram preenchidos. Escolha motorista, veículo e preço. Os outros veículos não mudam.
+              </div>
+            )}
 
             {duplicandoDe && !corridaEditando && (
               <div className="rounded-xl p-3 text-xs leading-relaxed" style={{ background: '#EEF2FF', color: '#3730A3' }}>
@@ -7552,6 +7772,13 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 onUsar={(preco, volta) => setForm(f => ({ ...f, preco, preco_volta: volta ?? f.preco_volta }))} />
             )}
 
+            {!corridaEditando && tipoOperacao !== 'rota_fixa' && form.tipo_servico !== 'fretamento' && form.tipo_servico !== 'excursao' && (
+              <VeiculosExtras itens={form.veiculos_extras} onChange={veiculos_extras => setForm(f => ({ ...f, veiculos_extras }))}
+                motoristas={agruparFavoritos(motoristasOpcoes, m => m.nome).favoritos.concat(agruparFavoritos(motoristasOpcoes, m => m.nome).demais)}
+                veiculosPara={veiculosParaEscolher} temVolta={form.ida_volta} valorUnico={valorUnico} porTempo={ehPorTempo(form.tipo_servico)}
+                totalPrimeiro={(() => { const t = totaisDoForm(); return (t.ida || 0) + (t.volta || 0) })()} />
+            )}
+
             <Campo label="Forma de pagamento">
               <select value={form.forma_pagamento}
                 onChange={e => setForm(f => ({ ...f, forma_pagamento: e.target.value }))}
@@ -7596,10 +7823,10 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
 
             {form.status_pagamento === 'parcial' && (() => {
               const t = totaisDoForm()
-              const falta = t.ida + (t.volta ?? 0) - lerValor(form.valor_recebido)
+              const falta = t.ida + (t.volta ?? 0) + valoresExtras().reduce((s, v) => s + v, 0) - lerValor(form.valor_recebido)
               return (
                 <div className="flex flex-col gap-2">
-                  <Campo label={t.volta != null && !valorUnico ? 'Quanto o cliente já pagou, somando ida e volta (R$)' : 'Quanto o cliente já pagou (R$)'}>
+                  <Campo label={extrasDoForm.length > 0 ? 'Quanto o cliente já pagou, somando todos os veículos (R$)' : t.volta != null && !valorUnico ? 'Quanto o cliente já pagou, somando ida e volta (R$)' : 'Quanto o cliente já pagou (R$)'}>
                     <CampoValor value={form.valor_recebido} onChange={v => setForm(f => ({ ...f, valor_recebido: v }))} />
                   </Campo>
                   <Campo label="Quando esse dinheiro entrou?">
@@ -7740,6 +7967,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 ? 'Salvando...'
                 : corridaEditando
                   ? 'Salvar alterações'
+                  : extrasDoForm.length > 0
+                    ? `✓ Confirmar ${extrasDoForm.length + 1} veículos`
                   : form.ida_volta
                     ? '✓ Confirmar atendimento (ida + volta)'
                     : '✓ Confirmar atendimento'}

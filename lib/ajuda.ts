@@ -220,6 +220,20 @@ export const DUVIDAS: Duvida[] = [
     link: { href: '/empresa/agendamentos/fretamentos', texto: 'Ir para Corridas' },
   },
   {
+    id: 'varios-veiculos', tema: 'corridas', so: 'transfer',
+    pergunta: 'Como coloco vários veículos no mesmo serviço?',
+    busca: 'duas tres vans mais de um carro grupo evento banda comboio adicionar veiculo',
+    passos: [
+      'Crie o atendimento normalmente, com o primeiro veículo.',
+      'Depois do preço, toque em "+ Adicionar veículo".',
+      'Escolha motorista, veículo e preço. Se o horário ou o local for outro, abra "Horário ou local diferente".',
+      'Repita para quantos veículos precisar e confirme.',
+      'Na lista, eles aparecem juntos, com o valor total. Cada motorista vê só o serviço dele.',
+    ],
+    dica: 'Para incluir depois, abra a ficha e toque em "+ Adicionar outro veículo a este serviço". Ao cancelar, você escolhe se é só um veículo ou todos.',
+    link: { href: '/empresa/agendamentos/fretamentos?nova=1', texto: 'Criar um atendimento' },
+  },
+  {
     id: 'van-cargo', tema: 'corridas', so: 'transfer',
     pergunta: 'Como uso uma van cargo (furgão)?',
     busca: 'carga furgao bagagem equipamento instrumentos som malas sem passageiro',
