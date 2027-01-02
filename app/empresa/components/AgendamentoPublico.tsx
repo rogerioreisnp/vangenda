@@ -144,8 +144,7 @@ export default function AgendamentoPublico({
   })
   const [rotaSelecionada, setRotaSelecionada] = useState<Rota | null>(null)
   const [rotaManual, setRotaManual] = useState(false)
-  const [origemManual, setOrigemManual] = useState('')
-  const [destinoManual, setDestinoManual] = useState('')
+  const [completarEndereco, setCompletarEndereco] = useState(false)
   // Passageiro 1 é quem efetivamente viaja — pode ser diferente de quem
   // preenche o formulário (form.nome/telefone/email = Responsável pela
   // solicitação, ex: empresa ou secretária agendando pra outra pessoa).
@@ -275,6 +274,38 @@ export default function AgendamentoPublico({
   // Transfer com diária ou serviço salvo: não tem destino nem volta.
   const porServico = empresa.tipo_operacao !== 'rota_fixa' && !rotaManual && rotaEhServico(rotaSelecionada)
 
+  // Transfer sem rota pronta: origem e destino são digitados na própria Ida.
+  // Empresa sem nenhuma rota cadastrada cai sempre aqui.
+  const digitaRota = empresa.tipo_operacao !== 'rota_fixa' && (rotaManual || rotas.length === 0)
+  const mostraDetalhesEndereco = completarEndereco || [
+    form.numero, form.bairro, form.municipio, form.cep, form.referencia,
+    form.numero_desembarque, form.bairro_desembarque, form.municipio_desembarque, form.cep_desembarque, form.referencia_desembarque,
+  ].some(v => v.trim())
+
+  // Resto do endereço da Ida. A rua (ou o nome do lugar) fica fora, sempre à vista.
+  function detalhesEndereco(ponta: '' | '_desembarque') {
+    const campo = (rotulo: string, nome: 'numero' | 'bairro' | 'municipio' | 'cep' | 'referencia', exemplo: string) => {
+      const chave = `${nome}${ponta}` as const
+      return (
+        <Campo label={rotulo}>
+          <input value={form[chave]} onChange={e => setForm(f => ({ ...f, [chave]: e.target.value }))}
+            placeholder={exemplo} className="campo-input" />
+        </Campo>
+      )
+    }
+    return (
+      <>
+        <div className="grid grid-cols-2 gap-2">
+          {campo('Número', 'numero', '123')}
+          {campo('Bairro', 'bairro', 'Ex: Centro')}
+          {campo('Município', 'municipio', 'Ex: São Paulo')}
+          {campo('CEP', 'cep', '00000-000')}
+        </div>
+        {campo('Ponto de referência', 'referencia', 'Ex: Em frente à padaria')}
+      </>
+    )
+  }
+
   async function selecionarRota(rotaId: string) {
     if (rotaId === 'manual') {
       setRotaSelecionada(null)
@@ -288,8 +319,7 @@ export default function AgendamentoPublico({
       return
     }
     setRotaManual(false)
-    setOrigemManual('')
-    setDestinoManual('')
+    setCompletarEndereco(false)
     const rota = rotas.find(r => r.id === rotaId) || null
     setRotaSelecionada(rota)
     setTurnoRF('ida')
@@ -442,7 +472,7 @@ export default function AgendamentoPublico({
         return
       }
     }
-    if (!form.rota_id) { setErro('Selecione uma rota'); return }
+    if (!form.rota_id && !digitaRota) { setErro('Selecione uma rota'); return }
     if (!form.data) { setErro('Data é obrigatória'); return }
     // Dias de operação valem pra grade compartilhada. Carro fechado é veículo
     // à parte, sai no dia que o cliente precisar — por isso não trava aqui.
@@ -490,10 +520,10 @@ export default function AgendamentoPublico({
       if (!passageiro1Nome.trim()) { setErro('Informe o nome do Passageiro 1'); return }
       const embarquePreenchido = (form.rua + form.bairro + form.municipio + form.referencia + form.cep).trim()
       const desembarquePreenchido = (form.rua_desembarque + form.bairro_desembarque + form.municipio_desembarque + form.referencia_desembarque + form.cep_desembarque).trim()
-      if (!embarquePreenchido) { setErro('Informe o endereço de embarque do Passageiro 1 (pode ser o nome do local, ex: "Aeroporto")'); return }
-      if (!desembarquePreenchido && !porServico) { setErro('Informe o endereço de desembarque do Passageiro 1 (pode ser o nome do local, ex: "Hotel Copacabana")'); return }
+      if (!embarquePreenchido) { setErro(digitaRota ? 'Informe de onde sai (pode ser o nome do local, ex: "Aeroporto")' : 'Informe o endereço de embarque do Passageiro 1 (pode ser o nome do local, ex: "Aeroporto")'); return }
+      if (!desembarquePreenchido && !porServico) { setErro(digitaRota ? 'Informe para onde vai (pode ser o nome do local, ex: "Hotel Copacabana")' : 'Informe o endereço de desembarque do Passageiro 1 (pode ser o nome do local, ex: "Hotel Copacabana")'); return }
     }
-    if (!rotaManual && !rotaSelecionada) return
+    if (!digitaRota && !rotaSelecionada) return
 
     // Verificar vagas disponíveis para rota_fixa (RPC bypassa RLS para anon).
     // Com saída escolhida, confere a lotação DAQUELA saída.
@@ -755,8 +785,7 @@ export default function AgendamentoPublico({
     setForm({ rota_id: '', data: '', horario: '', nome: '', telefone: '', email: '', observacoes: '', rua: '', numero: '', bairro: '', municipio: '', cep: '', referencia: '', rua_desembarque: '', numero_desembarque: '', bairro_desembarque: '', municipio_desembarque: '', cep_desembarque: '', referencia_desembarque: '', rua_retorno_embarque: '', numero_retorno_embarque: '', bairro_retorno_embarque: '', municipio_retorno_embarque: '', cep_retorno_embarque: '', referencia_retorno_embarque: '', rua_retorno_desembarque: '', numero_retorno_desembarque: '', bairro_retorno_desembarque: '', municipio_retorno_desembarque: '', cep_retorno_desembarque: '', referencia_retorno_desembarque: '', quantidade_bagagem: 0, quantidade_passageiros: 1, modalidade_embarque: 'rota' })
     setRotaSelecionada(null)
     setRotaManual(false)
-    setOrigemManual('')
-    setDestinoManual('')
+    setCompletarEndereco(false)
     setPassageiro1Nome('')
     setPassageiro1Telefone('')
     setNumeroVoo('')
@@ -919,7 +948,7 @@ export default function AgendamentoPublico({
                 {empresa.tipo_operacao !== 'rota_fixa' ? '🚗 Ida' : 'Sua viagem'}
               </p>
 
-              <Campo label="Rota *">
+              {!(digitaRota && rotas.length === 0) && <Campo label="Rota *">
                 {rotas.length === 0 ? (
                   <div className="rounded-xl px-4 py-3 text-center" style={{ background: '#f9fafb' }}>
                     <p className="text-xs text-gray-400">Nenhuma rota disponível no momento.</p>
@@ -943,8 +972,27 @@ export default function AgendamentoPublico({
                     )}
                   </select>
                 )}
-              </Campo>
+              </Campo>}
 
+              {digitaRota && (
+                <>
+                  <Campo label="📍 De onde sai *">
+                    <input list="sugestoes-enderecos" value={form.rua} onChange={e => setForm(f => ({ ...f, rua: e.target.value }))}
+                      placeholder="Ex: Aeroporto, hotel ou rua" className="campo-input" />
+                  </Campo>
+                  {mostraDetalhesEndereco && detalhesEndereco('')}
+                  <Campo label="🏁 Para onde vai *">
+                    <input list="sugestoes-enderecos" value={form.rua_desembarque} onChange={e => setForm(f => ({ ...f, rua_desembarque: e.target.value }))}
+                      placeholder="Ex: Hotel, aeroporto ou rua" className="campo-input" />
+                  </Campo>
+                  {mostraDetalhesEndereco ? detalhesEndereco('_desembarque') : (
+                    <button type="button" onClick={() => setCompletarEndereco(true)}
+                      className="text-sm font-semibold text-left py-1" style={{ color: '#0C447C' }}>
+                      + Colocar número, bairro e cidade
+                    </button>
+                  )}
+                </>
+              )}
 
               {rotaSelecionada && empresa.tipo_operacao === 'rota_fixa' && rotaSelecionada.modo_endereco !== 'livre' && (
                 <>
@@ -1407,7 +1455,9 @@ export default function AgendamentoPublico({
                     placeholder="Ex: G3 1234 (opcional)" className="campo-input" />
                 </Campo>
 
-<p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mt-1">📍 Endereço de embarque</p>
+                {/* Sem rota pronta, estes endereços já foram digitados na Ida. */}
+                {!digitaRota && <>
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mt-1">📍 Endereço de embarque</p>
                 <p className="text-xs text-gray-500 -mt-1">Pode ser o nome do local (ex: "Aeroporto de Boa Vista") — não precisa preencher todos os campos.</p>
                 <div style={{ display: 'grid', gridTemplateColumns: '70% 30%', gap: '8px' }}>
                   <Campo label="Rua / Logradouro">
@@ -1468,6 +1518,7 @@ export default function AgendamentoPublico({
                   <input value={form.referencia_desembarque} onChange={e => setForm(f => ({ ...f, referencia_desembarque: e.target.value }))}
                     placeholder="Ex: Em frente à padaria" className="campo-input" />
                 </Campo>
+                </>}
 
                 {/* ── Endereços da volta (só quando cliente ativou o retorno) ── */}
                 {showRetorno && (
@@ -2157,7 +2208,7 @@ export default function AgendamentoPublico({
         )}
       </div>
 
-      <style jsx>{`
+      <style jsx global>{`
         .campo-input {
           width: 100%; padding: 10px 12px; border-radius: 12px;
           border: 1px solid #e5e7eb; font-size: 16px; color: #222;
