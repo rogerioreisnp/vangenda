@@ -4,6 +4,7 @@ import FotosVeiculo from '@/components/FotosVeiculo'
 import { ehVanCargo, nomeComTipo } from '@/lib/tipo-veiculo'
 import VeiculosExtras from '@/components/VeiculosExtras'
 import { erroNoExtra, juntarPorGrupo, linhasDoExtra, valoresDoExtra, VEICULO_EXTRA_VAZIO, type VeiculoExtra } from '@/lib/veiculos-servico'
+import { responsavelParaMotorista, ROTULO_RESPONSAVEL } from '@/lib/responsavel'
 import { dividirPago, jaPago, pagamentoJunto, reais, seloPagamento, voltaSemPreco } from '@/lib/pagamento-corrida'
 import { repasseTotal, visaoDoSegundo } from '@/lib/segundo-motorista'
 import { lerNumero, lerValor, paraCampo } from '@/lib/valor'
@@ -1135,6 +1136,7 @@ export default function AgendamentosPage() {
   // nome dele não pode vazar pro motorista — por isso é opt-in por empresa,
   // default false. Configurável em /empresa/configuracoes. 2026-08-14.
   const [preencherPassageiroAuto, setPreencherPassageiroAuto] = useState(false)
+  const [mostrarResponsavel, setMostrarResponsavel] = useState(false)
   // Personalizacao da ficha enviada ao motorista, por empresa (Configuracoes).
   // Vazio/true = mensagem padrao. Pedido Julimar 2026-11-04.
   const [msgMotoristaAvisos, setMsgMotoristaAvisos] = useState<string[]>([])
@@ -1439,7 +1441,7 @@ export default function AgendamentosPage() {
     const [{ data: empresa }, { data: rts }, { data: mots }, { data: clientesData }, { data: emAndamento }, { data: futuras }, { data: passadas }] = await Promise.all([
       supabase
         .from('empresas')
-        .select('tipo_operacao, nome, mensagem_confirmacao_transfer, descricao, whatsapp_comercial, instagram, slug, cnpj, inscricao_estadual, logo_url, telefone, email_comercial, site, endereco_rua, endereco_numero, endereco_bairro, endereco_cep, cidade, estado, chave_pix, tipo_chave_pix, banco_nome, banco_agencia, banco_conta, banco_tipo_conta, banco_titular_nome, banco_titular_documento, formas_pagamento, valor_por_km, valor_minimo_corrida, preencher_passageiro_automatico, msg_motorista_avisos, msg_motorista_final, msg_motorista_rodape')
+        .select('tipo_operacao, nome, mensagem_confirmacao_transfer, descricao, whatsapp_comercial, instagram, slug, cnpj, inscricao_estadual, logo_url, telefone, email_comercial, site, endereco_rua, endereco_numero, endereco_bairro, endereco_cep, cidade, estado, chave_pix, tipo_chave_pix, banco_nome, banco_agencia, banco_conta, banco_tipo_conta, banco_titular_nome, banco_titular_documento, formas_pagamento, valor_por_km, valor_minimo_corrida, preencher_passageiro_automatico, mostrar_responsavel_motorista, msg_motorista_avisos, msg_motorista_final, msg_motorista_rodape')
         .eq('id', gestor.empresa_id)
         .single(),
       supabase
@@ -1519,6 +1521,7 @@ export default function AgendamentosPage() {
       setEmpresaFiscal(empresa)
       setMensagemConfirmacaoTransfer((empresa as any).mensagem_confirmacao_transfer || null)
       setPreencherPassageiroAuto((empresa as any).preencher_passageiro_automatico ?? false)
+      setMostrarResponsavel((empresa as any).tipo_operacao !== 'rota_fixa' && (empresa as any).mostrar_responsavel_motorista === true)
       setMsgMotoristaAvisos(Array.isArray((empresa as any).msg_motorista_avisos) ? (empresa as any).msg_motorista_avisos : [])
       setMsgMotoristaFinal(Array.isArray((empresa as any).msg_motorista_final) ? (empresa as any).msg_motorista_final : [])
       setMsgMotoristaRodape((empresa as any).msg_motorista_rodape !== false)
@@ -3041,6 +3044,7 @@ export default function AgendamentosPage() {
 // comercial da empresa (agência, hotel), e entregar esse contato permitiria o
 // motorista fechar direto por fora. Pro cliente, mostrar é inofensivo: é ele
 // mesmo. (Rogério, 2026-08-12: "tem coisa que é sigilosa".)
+// Exceção: a empresa que liga "mostrar o responsável ao motorista" (2027-01-02).
 function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'volta', paraMotorista = false, veiculoOverride?: string): string {
     const motorista = motoristaInfo(c, motoristaId)
     const data = `${c.data_hora.slice(8,10)}/${c.data_hora.slice(5,7)}/${c.data_hora.slice(0,4)}`
@@ -3078,6 +3082,8 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
     if (c.carga_descricao || soCarga) msg += `\n\n📦 *Carga:*\n${c.carga_descricao || 'A confirmar com a empresa'}`
     if (!soCarga) msg += `\n\n👤 *Passageiros:*\n${passageiros}`
     if (telefones) msg += `\n📞 *Telefones:*\n${telefones}`
+    const responsavel = paraMotorista ? responsavelParaMotorista(c, mostrarResponsavel) : null
+    if (responsavel) msg += `\n\n🙋 *${ROTULO_RESPONSAVEL}:*\n${responsavel.nome}${responsavel.telefone ? `\n📞 ${responsavel.telefone}` : ''}`
 
     const enderecoEmbarque = [c.rua, c.numero].filter(Boolean).join(', ')
     const bairroEmbarque = [c.bairro, c.municipio].filter(Boolean).join(' - ')
@@ -4309,6 +4315,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
                 { nome: c.nome_passageiro2, telefone: c.telefone_passageiro2 },
                 ...(c.passageiros_adicionais || []),
               ].flatMap(p => p?.nome ? [{ nome: p.nome, telefone: p.telefone || null }] : []),
+              responsavel: responsavelParaMotorista(c, mostrarResponsavel),
               motorista: motoristaDoc(c),
               // O carro é um só: já sai no motorista principal.
               motorista2: (m => m && { ...m, veiculo: null, fotos: [] })(c.motorista2_id ? motoristaDoc(visaoDoSegundo(c)) : null),
@@ -5420,7 +5427,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               })()}
               <div>
                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
-                  {tipoMeta(corridaFicha.tipo_servico).clienteLabel === 'Responsável' ? 'Responsável pela solicitação' : tipoMeta(corridaFicha.tipo_servico).clienteLabel}
+                  {tipoMeta(corridaFicha.tipo_servico).clienteLabel === 'Responsável' ? (tipoOperacao === 'rota_fixa' ? 'Responsável pela solicitação' : ROTULO_RESPONSAVEL) : tipoMeta(corridaFicha.tipo_servico).clienteLabel}
                 </p>
                 <p className="text-sm font-semibold text-gray-800">👤 {corridaFicha.cliente_nome}</p>
                 {corridaFicha.cliente_telefone && (
@@ -7178,7 +7185,7 @@ function montarMsgDetalhada(c: Corrida, motoristaId: string, etapa?: 'ida' | 'vo
               </Campo>
             )}
 
-            <Campo label="Nome do solicitante *">
+            <Campo label={tipoOperacao === 'rota_fixa' ? 'Nome do solicitante *' : 'Nome do solicitante (responsável) *'}>
               {/* Autocomplete nativo (datalist) sobre os clientes ja cadastrados —
                   digitar 2-3 letras ja sugere. Se o nome digitado bater exatamente
                   com um cliente da lista, autopreenche telefone/email/cliente_id

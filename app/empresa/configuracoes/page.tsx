@@ -65,6 +65,8 @@ type Empresa = {
   // false (nao expor o solicitante) — cada empresa ativa conforme seu perfil
   // de cliente (ver app/empresa/agendamentos/fretamentos/page.tsx::salvar).
   preencher_passageiro_automatico: boolean | null
+  // Motorista ve o solicitante (ficha, voucher dele e aplicativo). Default false.
+  mostrar_responsavel_motorista: boolean | null
   // Personalizacao da ficha enviada ao motorista pelo WhatsApp. Vazio/true
   // reproduz a mensagem padrao (ver montarMsgDetalhada em fretamentos/page.tsx).
   msg_motorista_avisos: string[] | null
@@ -118,7 +120,7 @@ export default function ConfiguracoesEmpresaPage() {
 
     const { data: emp } = await supabase
       .from('empresas')
-      .select('id, nome, telefone, tipo_operacao, periodo, status, cnpj, email_comercial, cidade, estado, qtd_veiculos, descricao, chave_pix, tipo_chave_pix, instagram, whatsapp_comercial, cor_destaque, logo_url, trial_fim, slug, transfer_numero_inicio, mensagem_confirmacao, mensagem_confirmacao_transfer, endereco_rua, endereco_numero, endereco_bairro, endereco_cep, inscricao_estadual, site, banco_nome, banco_agencia, banco_conta, banco_tipo_conta, banco_titular_nome, banco_titular_documento, formas_pagamento, valor_por_km, valor_minimo_corrida, minutos_antes_lembrete, horas_apos_atendimento_cobranca, preencher_passageiro_automatico, msg_motorista_avisos, msg_motorista_final, msg_motorista_rodape')
+      .select('id, nome, telefone, tipo_operacao, periodo, status, cnpj, email_comercial, cidade, estado, qtd_veiculos, descricao, chave_pix, tipo_chave_pix, instagram, whatsapp_comercial, cor_destaque, logo_url, trial_fim, slug, transfer_numero_inicio, mensagem_confirmacao, mensagem_confirmacao_transfer, endereco_rua, endereco_numero, endereco_bairro, endereco_cep, inscricao_estadual, site, banco_nome, banco_agencia, banco_conta, banco_tipo_conta, banco_titular_nome, banco_titular_documento, formas_pagamento, valor_por_km, valor_minimo_corrida, minutos_antes_lembrete, horas_apos_atendimento_cobranca, preencher_passageiro_automatico, mostrar_responsavel_motorista, msg_motorista_avisos, msg_motorista_final, msg_motorista_rodape')
       .eq('id', gestor.empresa_id)
       .single()
 
@@ -222,6 +224,7 @@ export default function ConfiguracoesEmpresaPage() {
         minutos_antes_lembrete: empresa.minutos_antes_lembrete ?? 60,
         horas_apos_atendimento_cobranca: empresa.horas_apos_atendimento_cobranca ?? 24,
         preencher_passageiro_automatico: empresa.preencher_passageiro_automatico ?? false,
+        mostrar_responsavel_motorista: empresa.mostrar_responsavel_motorista ?? false,
         msg_motorista_avisos: msgMotoristaAvisos,
         msg_motorista_final: msgMotoristaFinal,
         msg_motorista_rodape: empresa.msg_motorista_rodape ?? true,
@@ -813,6 +816,22 @@ export default function ConfiguracoesEmpresaPage() {
           </Secao>
         )}
 
+        {empresa?.tipo_operacao !== 'rota_fixa' && (
+          <Secao titulo="🙋 Responsável para o motorista">
+            <label className="flex items-start gap-2.5 text-sm text-gray-700">
+              <input type="checkbox"
+                checked={empresa?.mostrar_responsavel_motorista ?? false}
+                onChange={e => setEmpresa(emp => emp ? { ...emp, mostrar_responsavel_motorista: e.target.checked } : emp)}
+                className="mt-0.5" />
+              <span>Mostrar ao motorista o nome e o telefone do solicitante (responsável)</span>
+            </label>
+            <p className="text-xs mt-2 leading-relaxed" style={{ color: '#6B7280' }}>
+              ℹ️ Aparece na ficha do WhatsApp, no voucher do motorista e no aplicativo dele.
+              Deixe <b>desligado</b> se você não quer que o motorista tenha o contato de quem contratou.
+            </p>
+          </Secao>
+        )}
+
         <Secao titulo="👤 Preenchimento do passageiro">
           <label className="flex items-start gap-2.5 text-sm text-gray-700">
             <input type="checkbox"
@@ -823,8 +842,8 @@ export default function ConfiguracoesEmpresaPage() {
           </label>
           <p className="text-xs mt-2 leading-relaxed" style={{ color: '#6B7280' }}>
             ℹ️ Deixe <b>desligado</b> se você atende agências, hotéis ou empresas que reservam
-            para terceiros — o motorista nunca verá o contato de quem solicitou, só o do
-            passageiro real (quando informado). Ligue se, na sua operação, quem solicita o
+            para terceiros — assim o motorista não confunde quem solicitou com o
+            passageiro real. Ligue se, na sua operação, quem solicita o
             atendimento normalmente é quem viaja — evita ter que digitar o mesmo nome duas vezes.
           </p>
         </Secao>

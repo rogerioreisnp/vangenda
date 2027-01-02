@@ -80,6 +80,8 @@ export type VoucherAtendimento = {
   passageiros_nomes?: string[]     // opcional (P1 + adicionais)
   // So no voucher do motorista: quem viaja, com telefone.
   passageiros_contato?: { nome: string; telefone?: string | null }[]
+  // So no voucher do motorista, e so se a empresa ligou a opcao.
+  responsavel?: { nome: string; telefone?: string | null } | null
   motorista?: VoucherMotorista | null
   observacoes?: string | null
   // 2o motorista, o mesmo na ida e na volta.
@@ -275,11 +277,16 @@ export function VoucherPDF({ empresa, cliente, atendimento, modo = 'voucher', pa
               <Text key={i} style={s.valor}>{p.nome}{p.telefone ? ` · ${p.telefone}` : ''}</Text>
             ))}
             {!atendimento.carga && !atendimento.passageiros_contato?.length && <Text style={s.valor}>A confirmar com a empresa</Text>}
+            {!!atendimento.responsavel && (
+              <Text style={{ ...s.valor, marginTop: 4 }}>
+                <Text style={s.label}>Solicitante (responsável): </Text>{atendimento.responsavel.nome}{atendimento.responsavel.telefone ? ` · ${atendimento.responsavel.telefone}` : ''}
+              </Text>
+            )}
           </View>
         ) : (
           <View style={{ marginBottom: 4 }}>
             <Text style={{ ...s.label, marginBottom: 2 }}>Cliente: <Text style={s.valor}>{cliente.nome}</Text></Text>
-            {cliente.solicitante && <Text style={s.valor}>Solicitante: {cliente.solicitante}</Text>}
+            {cliente.solicitante && <Text style={s.valor}>Solicitante (responsável): {cliente.solicitante}</Text>}
             {cliente.endereco_linha && <Text style={s.valor}>{cliente.endereco_linha}</Text>}
             {cliente.telefone && <Text style={s.valor}>Tel: {cliente.telefone}</Text>}
             {cliente.email && <Text style={s.valor}>{cliente.email}</Text>}

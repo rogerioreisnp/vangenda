@@ -286,6 +286,19 @@ export const DUVIDAS: Duvida[] = [
     link: { href: '/empresa/agendamentos/fretamentos', texto: 'Ir para Corridas' },
   },
   {
+    id: 'responsavel-motorista', tema: 'corridas', so: 'transfer',
+    pergunta: 'Como mostro o responsável ao motorista?',
+    busca: 'solicitante responsavel contato nome telefone aparecer ficha motorista voucher quem contratou',
+    passos: [
+      'No menu de baixo, toque em "Config.".',
+      'Em "Responsável para o motorista", marque a opção.',
+      'Toque em "Salvar alterações" no fim da página.',
+      'O nome e o telefone do solicitante (responsável) passam a aparecer na ficha, no voucher do motorista e no aplicativo dele.',
+    ],
+    dica: 'A opção vem desligada. Deixe assim se você não quer que o motorista tenha o contato de quem contratou.',
+    link: { href: '/empresa/configuracoes', texto: 'Ir para Configurações' },
+  },
+  {
     id: 'iniciar-finalizar', tema: 'corridas', so: 'transfer',
     pergunta: 'Como inicio e finalizo um atendimento?',
     busca: 'km quilometragem concluir terminar andamento status concluida',

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ehVanCargo } from '@/lib/tipo-veiculo'
+import { responsavelParaMotorista, ROTULO_RESPONSAVEL } from '@/lib/responsavel'
 import { supabase } from '@/lib/supabase'
 import { repasseDoSegundo, type CamposSegundo } from '@/lib/segundo-motorista'
 import { cabecalhoComLogin } from '@/lib/cabecalho-login'
@@ -93,7 +94,7 @@ type Corrida = {
   // Nome da empresa contratante — resolvido pelo join `empresas(nome)`.
   // Alexandre 2026-12-08: no lugar de "Pago pela empresa" mostrar o nome
   // (AAJP Transportes, Alternativa Move, etc.) pra nao confundir o cliente.
-  empresas?: { nome: string | null; tipo_operacao: string | null } | null
+  empresas?: { nome: string | null; tipo_operacao: string | null; mostrar_responsavel_motorista?: boolean | null } | null
   // Excedentes da contratacao (hora parada / hora extra). O motorista informa
   // os tempos; o gestor confere e lanca. Ver lib/excedentes.ts.
   excedentes: Excedentes | null
@@ -175,7 +176,7 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
 
     const { data } = await supabase
       .from('corridas_empresa')
-      .select('*, empresas(nome, tipo_operacao)')
+      .select('*, empresas(nome, tipo_operacao, mostrar_responsavel_motorista)')
       .eq('id', params.id)
       .maybeSingle()
     if (data) {
@@ -436,6 +437,9 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
   const passageiro1 = c.passageiro1_nome || 'Passageiro a confirmar'
   const soCarga = semPassageiroProprio && (!!c.carga_descricao || ehVanCargo(c.veiculo_atribuido))
   const tel1 = semPassageiroProprio ? null : c.passageiro1_telefone
+  // So aparece se a empresa ligou a opcao em Configuracoes.
+  const responsavel = c.empresas?.tipo_operacao === 'rota_fixa' ? null
+    : responsavelParaMotorista(c, c.empresas?.mostrar_responsavel_motorista)
 
   return (
     <div className="pb-6">
@@ -697,6 +701,26 @@ export default function CorridaFicha({ params }: { params: { id: string } }) {
             </a>
           )}
         </div>
+
+        {responsavel && (
+          <div className="bg-white rounded-2xl p-4 border border-gray-100 flex flex-col gap-2">
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">🙋 {ROTULO_RESPONSAVEL}</p>
+            <p className="text-sm font-semibold text-gray-800">{responsavel.nome}</p>
+            {responsavel.telefone && (
+              <a href={`tel:${responsavel.telefone}`} className="text-sm" style={{ color: '#0F6E56' }}>
+                📞 {responsavel.telefone}
+              </a>
+            )}
+            {responsavel.telefone && (
+              <a href={waLink(responsavel.telefone, responsavel.nome, c)}
+                target="_blank" rel="noopener noreferrer"
+                className="mt-1 py-2 rounded-xl text-white text-xs font-semibold text-center"
+                style={{ background: '#25D366' }}>
+                💬 Chamar no WhatsApp
+              </a>
+            )}
+          </div>
+        )}
 
         {/* Passageiros adicionais */}
         {c.passageiros_adicionais && c.passageiros_adicionais.length > 0 && (

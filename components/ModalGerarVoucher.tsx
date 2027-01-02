@@ -160,7 +160,7 @@ export default function ModalGerarVoucher({ empresa, cliente, atendimento: dados
               ))}
             </div>
             <p className="text-xs text-gray-600 mt-1.5">
-              {paraMotorista ? 'Sai sem nenhum valor e sem os dados de quem contratou.' : 'Sai completo, com os valores.'}
+              {paraMotorista ? (dados.responsavel ? 'Sai sem nenhum valor, com o nome e o telefone do responsável.' : 'Sai sem nenhum valor e sem os dados de quem contratou.') : 'Sai completo, com os valores.'}
             </p>
           </div>
         )}
